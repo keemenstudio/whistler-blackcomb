@@ -1,11 +1,16 @@
 {
-  "asOf": "2026-12-27T17:29:18.465Z",
-  "checkedAt": "2026-12-27T17:24:56.906Z",
+  "asOf": "2026-12-27T18:19:57.663Z",
+  "checkedAt": "2026-12-27T18:17:29.465Z",
   "lifts": [
+    {
+      "name": "7th Heaven Express",
+      "status": "open",
+      "waitMin": 12
+    },
     {
       "name": "Big Red Express",
       "status": "open",
-      "waitMin": 10
+      "waitMin": 15
     },
     {
       "name": "Blackcomb Gondola Lower",
@@ -20,27 +25,32 @@
     {
       "name": "Catskinner Express",
       "status": "open",
-      "waitMin": 4
+      "waitMin": 6
     },
     {
       "name": "Creekside Gondola",
       "status": "open",
-      "waitMin": 6
+      "waitMin": 3
+    },
+    {
+      "name": "Crystal Ridge Express",
+      "status": "open",
+      "waitMin": 0
     },
     {
       "name": "Emerald 6 Express",
       "status": "open",
-      "waitMin": 12
+      "waitMin": 21
     },
     {
       "name": "Excalibur Gondola Lower",
       "status": "open",
-      "waitMin": 4
+      "waitMin": 5
     },
     {
       "name": "Excelerator Express",
       "status": "open",
-      "waitMin": 8
+      "waitMin": 9
     },
     {
       "name": "Fitzsimmons Express",
@@ -58,14 +68,24 @@
       "waitMin": 0
     },
     {
+      "name": "Glacier Express",
+      "status": "open",
+      "waitMin": 6
+    },
+    {
+      "name": "Harmony 6 Express",
+      "status": "open",
+      "waitMin": null
+    },
+    {
       "name": "Jersey Cream Express",
       "status": "open",
-      "waitMin": 7
+      "waitMin": 5
     },
     {
       "name": "Magic Chair",
       "status": "open",
-      "waitMin": 4
+      "waitMin": 3
     },
     {
       "name": "Olympic Chair",
@@ -80,35 +100,10 @@
     {
       "name": "Whistler Village Gondola Lower",
       "status": "open",
-      "waitMin": 40
-    },
-    {
-      "name": "Whistler Village Gondola Upper",
-      "status": "open",
-      "waitMin": 2
-    },
-    {
-      "name": "7th Heaven Express",
-      "status": "hold",
-      "waitMin": null
-    },
-    {
-      "name": "Crystal Ridge Express",
-      "status": "hold",
-      "waitMin": null
+      "waitMin": 29
     },
     {
       "name": "Excalibur Gondola Upper",
-      "status": "hold",
-      "waitMin": null
-    },
-    {
-      "name": "Glacier Express",
-      "status": "hold",
-      "waitMin": null
-    },
-    {
-      "name": "Harmony 6 Express",
       "status": "hold",
       "waitMin": null
     },
@@ -124,6 +119,11 @@
     },
     {
       "name": "Symphony Express",
+      "status": "hold",
+      "waitMin": null
+    },
+    {
+      "name": "Whistler Village Gondola Upper",
       "status": "hold",
       "waitMin": null
     },
