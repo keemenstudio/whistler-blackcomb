@@ -47,8 +47,11 @@ function parseLiftBoard(html) {
   // "wait zero", an explicit 0), and long waits (class "wait long");
   // lifts the board publishes no wait for have no wait span at all.
   const byName = new Map();
+  // The tempered dot keeps a match inside its own <li>: a lift whose
+  // markup ever differs must be skipped, never inherit the previous
+  // lift's status by matching across the item boundary.
   const liftRe =
-    /<li class="lift (\w+)">[\s\S]*?<span class="name">([^<]+)<\/span>(?:<span class="wait[^"]*">(?:(\d+) min|(no wait))<\/span>)?/g;
+    /<li class="lift (\w+)">(?:(?!<\/li>)[\s\S])*?<span class="name">([^<]+)<\/span>(?:<span class="wait[^"]*">(?:(\d+) min|(no wait))<\/span>)?/g;
   for (const m of html.matchAll(liftRe)) {
     const name = (m[2] ?? "").trim();
     if (!name || byName.has(name)) continue;

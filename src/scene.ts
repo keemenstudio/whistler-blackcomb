@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
   RUNS, LIFTS, PYLONS, PEAKS, GRID, WIDTH_M, HEIGHT_M,
-  heightAt, groundY, yOf, DIFF_COLOR, LIFT_LINE_COLOR,
+  heightAt, groundY, yOf, DIFF_COLOR, LIFT_LINE_COLOR, LIFT_HOLD_COLOR,
   classifySnow, SNOW_CLASS_COLOR, SNOW_CLASS_ALPHA,
   type Diff, type LiftStatus, type SnowData, type WeatherKind,
 } from "./data";
@@ -384,10 +384,17 @@ interface Label {
   liftIndex: number | null;
   widthPx: number;
   heightPx: number;
-  /** Lift labels carry only the wait suffix after the name (if any). */
+  /** Lift labels: suffix after the name — wait minutes when open, or
+   *  暂停/关闭/待开放 when the board confirms not open. */
   suffixEl?: HTMLSpanElement;
   baseWidthPx?: number;
-  labelScale?: number;
+  /** Lift labels: px per suffix character, for collision width. */
+  suffixCharPx?: number;
+  /** Lift labels: board-confirmed not open (hold/closed/scheduled);
+   *  boosts collision priority so a dashed line's name stays visible. */
+  notOpen?: boolean;
+  /** Lift labels: board-confirmed on hold (amber pill accents). */
+  onHold?: boolean;
 }
 
 export class SkiScene {
@@ -1255,7 +1262,7 @@ export class SkiScene {
       el.style.cssText =
         "position:absolute;left:0;top:0;text-align:center;" +
         `color:#1c1c1e;font:600 11px/1.25 ${font};letter-spacing:.01em;` +
-        "text-shadow:0 0 3px #fff,0 0 6px #fff,0 1px 2px rgba(255,255,255,.9);white-space:nowrap;will-change:transform,opacity";
+        "text-shadow:0 0 3px #fff,0 0 6px #fff,0 1px 2px rgba(255,255,255,.9);white-space:nowrap;will-change:transform,opacity;transform-origin:0 0";
       el.innerHTML = `${poi.name}<br><span style="font-weight:500;color:#636366">${poi.sub}</span>` +
         `<div style="width:5px;height:5px;border-radius:50%;background:#ff9500;margin:2px auto 0;box-shadow:0 0 0 1.5px #fff"></div>`;
       this.labelLayer.appendChild(el);
@@ -1271,31 +1278,89 @@ export class SkiScene {
       });
     }
 
-    // One pill per lift: name + wait minutes after it when the board
-    // publishes them, nothing else — open/not-open is read off the line
-    // itself (solid red vs dashed faded red), no status dot, no
-    // Open/Closed text. There is no separate base-station chip — that
-    // doubled the label count and made the overview unreadable.
-    // Zoom tiers keep the overview sparse:
-    // gondolas always, long chairs next, the rest only when zoomed in;
+    // One horizontal pill per lift (original layout, restored
+    // 2026-12-27 at the user's request — the along-the-cable slanted
+    // pills of that morning read worse than the plain horizontal
+    // nameplates). The pill sits on its own cable; name + wait
+    // minutes when open, and board-confirmed not-open lifts carry
+    // 暂停/关闭/待开放 after the name with a dashed pill border, so a
+    // dashed line still says which lift it is and why it is dashed
+    // (three states kept: solid red open / dashed amber hold /
+    // dashed faded red closed). There is no separate base-station
+    // chip — that doubled the label count and made the overview
+    // unreadable. Zoom tiers keep the overview sparse: gondolas
+    // always, long chairs next, the rest only when zoomed in;
     // collision culling in updateLabels() does the remainder.
-    LIFTS.forEach((lift, liftIdx) => {
+    //
+    // Anchor choice: try several fractions along the cable and keep
+    // the one farthest from every OTHER lift's line (so the pill never
+    // sits on a crossing or a parallel neighbour), preferring
+    // mid-cable and spacing from anchors already chosen. Gondolas
+    // choose first, then chairs, then the rest.
+    const segDist = (px: number, pz: number, a: [number, number], b: [number, number]) => {
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const len2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (pz - a[1]) * dz) / len2));
+      return Math.hypot(px - (a[0] + dx * t), pz - (a[1] + dz * t));
+    };
+    const anchorOrder = LIFTS.map((lift, i) => ({ lift, i })).sort((a, b) => {
+      const rank = (t: string) => (t === "gondola" ? 0 : t === "chair_lift" ? 1 : 2);
+      return rank(a.lift.type) - rank(b.lift.type) || b.lift.len - a.lift.len;
+    });
+    const chosenAnchors: [number, number][] = [];
+    const anchorOf = new Map<number, { pos: THREE.Vector3 }>();
+    for (const { lift, i: liftIdx } of anchorOrder) {
       const path = this.cablePaths[liftIdx];
-      if (!path || path.total <= 0) return;
+      if (!path || path.total <= 0) continue;
+      const fracs = lift.len < 220 ? [0.5] : [0.24, 0.32, 0.4, 0.48, 0.56, 0.64, 0.72];
+      let best: { pos: THREE.Vector3 } | null = null;
+      let bestScore = -Infinity;
+      for (const frac of fracs) {
+        const cand = this.pointOnCable(liftIdx, path.total * frac);
+        let clear = 460;
+        LIFTS.forEach((other, oi) => {
+          if (oi === liftIdx) return;
+          for (let s = 0; s < other.pts.length - 1; s++) {
+            const d = segDist(cand.pos.x, cand.pos.z, other.pts[s]!, other.pts[s + 1]!);
+            if (d < clear) clear = d;
+          }
+        });
+        let anchorGap = 700;
+        for (const [ax, az] of chosenAnchors) {
+          anchorGap = Math.min(anchorGap, Math.hypot(cand.pos.x - ax, cand.pos.z - az));
+        }
+        const score = clear + Math.min(anchorGap, 700) * 0.35 - Math.abs(frac - 0.47) * 220;
+        if (score > bestScore) {
+          bestScore = score;
+          best = cand;
+        }
+      }
+      if (!best) continue;
+      best.pos.y += 14;
+      anchorOf.set(liftIdx, best);
+      chosenAnchors.push([best.pos.x, best.pos.z]);
+    }
+    LIFTS.forEach((lift, liftIdx) => {
+      const anchor = anchorOf.get(liftIdx);
+      if (!anchor) return;
       const display = lift.name.replace(/ Chairlift$/, "");
-      const frac = 0.36 + (liftIdx % 5) * 0.075;
-      const { pos, tangent } = this.pointOnCable(liftIdx, path.total * frac);
-      const perp = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
-      pos.addScaledVector(perp, liftIdx % 2 === 0 ? 95 : -95);
-      pos.y += 55;
-      const labelScale = this.container.clientWidth < 520 ? 0.84 : 1;
+      const phone = this.container.clientWidth < 520;
+      // Original pill size and style (9px phone / 10px desktop,
+      // semibold, thin pale-red border): the 12/11/10 bold
+      // enlargement and the slanted layout of 2026-12-27 both read
+      // worse on the phone and the user asked for the original
+      // horizontal nameplates back （改回原来横版）, keeping only the
+      // three lift states and their 暂停/关闭 suffix.
+      const fontPx = phone ? 9 : 10;
       const el = document.createElement("div");
       el.style.cssText =
-        "position:absolute;left:0;top:0;white-space:nowrap;will-change:transform,opacity;" +
-        `font:650 ${(11 * labelScale).toFixed(1)}px/1 ${font};color:#1c1c1e;` +
-        // Red-tinted border ties the pill to its red lift line (ski-map style).
-        "background:rgba(255,255,255,.95);border:1px solid rgba(214,31,38,.45);border-radius:999px;" +
-        "padding:4px 8px;box-shadow:0 1px 5px rgba(28,28,30,.18);" +
+        "position:absolute;left:0;top:0;white-space:nowrap;will-change:transform,opacity;transform-origin:0 0;" +
+        `font:600 ${fontPx}px/1 ${font};color:#1c1c1e;letter-spacing:.01em;` +
+        // Thin red border ties the pill to its red lift line;
+        // setLiftStatuses() dashes it (amber for hold) when not open.
+        "background:rgba(255,255,255,.94);border:1px solid rgba(190,18,28,.45);border-radius:999px;" +
+        "padding:3px 8px;box-shadow:0 1px 4px rgba(28,28,30,.18);" +
         "display:flex;align-items:center;gap:4px";
       const nameEl = document.createElement("span");
       nameEl.textContent = display;
@@ -1309,21 +1374,22 @@ export class SkiScene {
         lift.type === "t-bar" ? 44 : 12;
       const maxDist =
         lift.type === "gondola" ? 42000 :
-        lift.type === "chair_lift" ? (lift.len >= 1700 ? 26000 : 15500) :
-        lift.type === "t-bar" ? 12500 : 6500;
-      const baseWidthPx = (display.length * 6.1 + 19) * labelScale;
+        lift.type === "chair_lift" ? (lift.len >= 1700 ? 26000 : 16000) :
+        lift.type === "t-bar" ? 13000 : 7000;
+      const baseWidthPx = display.length * fontPx * 0.64 + 20;
       const label: Label = {
         el,
-        pos,
+        pos: anchor.pos,
         maxDist,
         priority,
         kind: "lift",
         liftIndex: liftIdx,
         widthPx: baseWidthPx,
-        heightPx: 19,
+        heightPx: fontPx + 9,
         suffixEl,
         baseWidthPx,
-        labelScale,
+        suffixCharPx: fontPx * 0.68,
+        notOpen: false,
       };
       this.labels.push(label);
       this.liftLabels.set(liftIdx, label);
@@ -1416,12 +1482,18 @@ export class SkiScene {
   }
 
   /**
-   * Style every cable ski-map style from lift-board status: solid bold red
-   * = open, dashed faded red = not open (hold/closed/scheduled, lifts
-   * absent from the board, and null = status not yet confirmed by a
-   * fresh board response). The line style alone says open/not-open;
-   * the name pill only adds wait minutes after the name when the board
-   * publishes them ("· 3 min"), otherwise just the name.
+   * Style every cable ski-map style from lift-board status, three
+   * states: solid bold red = open, dashed amber = on hold （暂停， may
+   * reopen — longer dashes so it also reads by pattern), dashed faded
+   * red = closed/scheduled, lifts absent from the board, and null =
+   * status not yet confirmed by a fresh board response (the scene is
+   * born in this last state, so nothing reads open or on-hold before
+   * the first fresh board). The name pill adds wait minutes after the
+   * name when the board publishes them ("· 3 min"); a board-confirmed
+   * not-open lift instead carries 暂停/关闭/待开放 with a dashed pill
+   * border in the line's color, so a dashed line says which lift it
+   * is and why it is dashed. Unconfirmed/absent lifts (loading, magic
+   * carpets) get no status word — nothing is claimed early.
    * `statuses` is indexed like LIFTS.
    */
   setLiftStatuses(statuses: (LiftStatusInfo | null)[]) {
@@ -1430,12 +1502,16 @@ export class SkiScene {
       const white = new THREE.Color("#ffffff");
       this.cableSegs.forEach((seg, si) => {
         const info = statuses[seg.lift];
-        color.set(LIFT_LINE_COLOR);
-        if (!info || info.status !== "open") {
-          color.lerp(white, 0.32); // not open / unconfirmed: faded, dashed
-          seg.visible = seg.dist % 125 < 85;
-        } else {
+        if (info?.status === "open") {
+          color.set(LIFT_LINE_COLOR);
           seg.visible = true; // confirmed open: solid red
+        } else if (info?.status === "hold") {
+          color.set(LIFT_HOLD_COLOR); // on hold: dashed amber
+          seg.visible = seg.dist % 160 < 105;
+        } else {
+          color.set(LIFT_LINE_COLOR);
+          color.lerp(white, 0.32); // closed / unconfirmed: faded, dashed
+          seg.visible = seg.dist % 125 < 85;
         }
         // Instance colors have no alpha; drift toward haze at the rim so
         // edge cables dissolve with the terrain instead of floating on it.
@@ -1456,19 +1532,39 @@ export class SkiScene {
       }
       this.applyCableMatrices(true);
     }
+    const NOT_OPEN_WORD: Record<string, string> = {
+      hold: "· 暂停",
+      closed: "· 关闭",
+      scheduled: "· 待开放",
+    };
     for (const [liftIdx, label] of this.liftLabels) {
       const info = statuses[liftIdx];
+      const notOpenWord = info != null ? NOT_OPEN_WORD[info.status] : undefined;
       const suffix =
         info != null && info.status === "open" && info.waitMin != null
           ? `· ${info.waitMin} min`
-          : "";
+          : (notOpenWord ?? "");
+      label.notOpen = notOpenWord != null;
+      label.onHold = info?.status === "hold";
+      label.el.style.borderStyle = label.notOpen ? "dashed" : "solid";
+      label.el.style.borderColor = label.onHold
+        ? "rgba(217,119,6,.75)"
+        : "rgba(190,18,28,.45)";
       if (label.suffixEl) {
         label.suffixEl.textContent = suffix;
         label.suffixEl.style.display = suffix ? "" : "none";
+        label.suffixEl.style.color =
+          liftIdx === this.selectedLiftIndex
+            ? "#fff"
+            : label.onHold
+              ? "#b25e09"
+              : label.notOpen
+                ? "#d61f26"
+                : "";
       }
       label.widthPx =
         (label.baseWidthPx ?? label.widthPx) +
-        (suffix ? (suffix.length * 5.9 + 4) * (label.labelScale ?? 1) : 0);
+        (suffix ? suffix.length * (label.suffixCharPx ?? 7) + 4 : 0);
     }
   }
 
@@ -1582,8 +1678,17 @@ export class SkiScene {
     for (const label of this.labels) {
       if (label.kind !== "lift") continue;
       const active = label.liftIndex === index;
-      label.el.style.background = active ? LIFT_LINE_COLOR : "rgba(255,255,255,.95)";
+      label.el.style.background = active ? LIFT_LINE_COLOR : "rgba(255,255,255,.97)";
       label.el.style.color = active ? "#fff" : "#1c1c1e";
+      if (label.suffixEl) {
+        label.suffixEl.style.color = active
+          ? "#fff"
+          : label.onHold
+            ? "#b25e09"
+            : label.notOpen
+              ? "#d61f26"
+              : "";
+      }
     }
     this.clearHighlight();
     if (index == null) return;
@@ -1752,27 +1857,71 @@ export class SkiScene {
       }
       placed.push({ label, x: sx, y: sy, opacity: dist > 24000 ? 0.75 : 1 });
     }
-    // Greedy declutter by priority (selected lift first): a label that
-    // would overlap an already-placed one waits until the user zooms in.
-    placed.sort((a, b) => {
-      const pa = a.label.liftIndex != null && a.label.liftIndex === this.selectedLiftIndex ? 1e6 : a.label.priority;
-      const pb = b.label.liftIndex != null && b.label.liftIndex === this.selectedLiftIndex ? 1e6 : b.label.priority;
-      return pb - pa;
-    });
-    const taken: { x0: number; y0: number; x1: number; y1: number }[] = [];
+    // Greedy declutter by priority (selected lift first, then
+    // board-confirmed not-open lifts so a dashed line's name wins its
+    // space): a label that would overlap an already-placed one waits
+    // until the user zooms in.
+    const effPriority = (label: Label) =>
+      label.liftIndex != null && label.liftIndex === this.selectedLiftIndex
+        ? 1e6
+        : label.priority + (label.notOpen ? 26 : 0);
+    placed.sort((a, b) => effPriority(b.label) - effPriority(a.label));
+    // Placed pills as boxes (center, half-extents, axis) for SAT
+    // collision; horizontal pills use the plain axis-aligned box.
+    interface Obb { cx: number; cy: number; hw: number; hh: number; cos: number; sin: number }
+    const taken: Obb[] = [];
+    const overlaps = (a: Obb, b: Obb) => {
+      const axes: [number, number][] = [
+        [a.cos, a.sin], [-a.sin, a.cos], [b.cos, b.sin], [-b.sin, b.cos],
+      ];
+      const dx = b.cx - a.cx;
+      const dy = b.cy - a.cy;
+      for (const [ax, ay] of axes) {
+        const ra =
+          Math.abs(a.hw * (a.cos * ax + a.sin * ay)) +
+          Math.abs(a.hh * (-a.sin * ax + a.cos * ay));
+        const rb =
+          Math.abs(b.hw * (b.cos * ax + b.sin * ay)) +
+          Math.abs(b.hh * (-b.sin * ax + b.cos * ay));
+        if (Math.abs(dx * ax + dy * ay) > ra + rb) return false;
+      }
+      return true;
+    };
     for (const { label, x, y, opacity } of placed) {
-      const hw = label.widthPx / 2 + 7;
-      const rect = { x0: x - hw, x1: x + hw, y0: y - label.heightPx - 7, y1: y + 7 };
-      const clash = taken.some((t) => rect.x0 < t.x1 && rect.x1 > t.x0 && rect.y0 < t.y1 && rect.y1 > t.y0);
-      if (clash) {
+      // Lift pills are horizontal (original layout); no rotation.
+      // Lift pills shrink with camera distance so the phone overview
+      // (camera ~21km out) is not dominated by two full-size pills;
+      // full size from village-zoom distances (~11km) inward, where
+      // the names must be read at a glance.
+      const dist = this.camera.position.distanceTo(label.pos);
+      const scale =
+        label.kind === "lift" ? Math.max(0.58, Math.min(1, 11500 / dist)) : 1;
+      const cos = 1;
+      const sin = 0;
+      // Box of the (scaled) pill, centered
+      // on the anchor for lift pills; POI pills sit above their point.
+      // The box uses the screen-clamped center actually drawn, or
+      // clamping could slide a pill into its neighbour.
+      const hw = (label.widthPx / 2) * scale + 5;
+      const hh = (label.heightPx / 2) * scale + 4;
+      const lx = Math.max(hw, Math.min(w - hw, x));
+      const obb: Obb =
+        label.kind === "lift"
+          ? { cx: lx, cy: y, hw, hh, cos, sin }
+          : { cx: lx, cy: y - label.heightPx / 2, hw, hh: label.heightPx / 2 + 5, cos: 1, sin: 0 };
+      if (taken.some((t) => overlaps(obb, t))) {
         label.el.style.opacity = "0";
         continue;
       }
-      taken.push(rect);
+      taken.push(obb);
       label.el.style.opacity = String(opacity);
-      const lx = Math.max(label.widthPx / 2, Math.min(w - label.widthPx / 2, x));
+      // Labels carry transform-origin:0 0, so translate(lx,y) scale
+      // translate(-50%,-50%) puts the pill center exactly on
+      // (lx, y) — the center the collision box above assumes.
       label.el.style.transform =
-        `translate(${lx.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%,-130%)`;
+        label.kind === "lift"
+          ? `translate(${lx.toFixed(1)}px, ${y.toFixed(1)}px) scale(${scale.toFixed(3)}) translate(-50%,-50%)`
+          : `translate(${lx.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%,-130%)`;
     }
   }
 
