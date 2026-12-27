@@ -57,3 +57,5 @@ npm run fetch-lifts  # 手动抓一次缆车状态到 public/data/lift-status.js
 
 数据来源：© OpenStreetMap contributors（ODbL）· AWS Terrain Tiles / Mapzen ·
 Open-Meteo · status.live 转发布官方缆车名单。
+
+<!-- Muse PR workflow test -->
