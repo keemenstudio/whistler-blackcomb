@@ -1304,9 +1304,22 @@ export class SkiScene {
       const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (pz - a[1]) * dz) / len2));
       return Math.hypot(px - (a[0] + dx * t), pz - (a[1] + dz * t));
     };
+    // The two village-base gondola lowers outrank every other label
+    // (2026-12-27, user: 改一下优先级 whistler village gondola lower,
+    // excalibur gondola lower): they pick their anchors first and
+    // carry a collision priority far above other gondolas, POIs and
+    // the not-open boost, so their pills always show and are never
+    // culled. The rest of the scheme is unchanged.
+    const topLabelRank = (name: string) =>
+      name === "Whistler Village Gondola Lower" ? 0 :
+      name === "Excalibur Gondola Lower" ? 1 : 2;
     const anchorOrder = LIFTS.map((lift, i) => ({ lift, i })).sort((a, b) => {
       const rank = (t: string) => (t === "gondola" ? 0 : t === "chair_lift" ? 1 : 2);
-      return rank(a.lift.type) - rank(b.lift.type) || b.lift.len - a.lift.len;
+      return (
+        topLabelRank(a.lift.name) - topLabelRank(b.lift.name) ||
+        rank(a.lift.type) - rank(b.lift.type) ||
+        b.lift.len - a.lift.len
+      );
     });
     const chosenAnchors: [number, number][] = [];
     const anchorOf = new Map<number, { pos: THREE.Vector3 }>();
@@ -1369,6 +1382,8 @@ export class SkiScene {
       el.append(nameEl, suffixEl);
       this.labelLayer.appendChild(el);
       const priority =
+        lift.name === "Whistler Village Gondola Lower" ? 10000 :
+        lift.name === "Excalibur Gondola Lower" ? 9990 :
         lift.type === "gondola" ? 100 + lift.len / 120 :
         lift.type === "chair_lift" ? 58 + lift.len / 90 :
         lift.type === "t-bar" ? 44 : 12;
