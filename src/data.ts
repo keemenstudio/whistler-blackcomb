@@ -235,14 +235,17 @@ export function boardEntryFor(
 }
 
 /**
- * Lift line color, ski-map style (OpenSkiMap): every lift is a bold red
+ * Lift line colors, ski-map style (OpenSkiMap): every lift is a bold
  * line with a white casing so it reads instantly on white snow. Line
- * style alone carries status — solid red = confirmed open, dashed faded
- * red = not open or status not yet confirmed (first open / refresh in
- * flight / stale fallback); no status dots anywhere, wait minutes just
- * follow the lift name when published.
+ * style + color carry status — solid red = confirmed open, dashed
+ * amber = on hold (暂停， may reopen; distinct from closed), dashed
+ * faded red = closed/scheduled or status not yet confirmed (first
+ * open / refresh in flight / stale fallback). The name pill follows
+ * the lift name with wait minutes when open, or 暂停/关闭/待开放 when
+ * the board confirms not open; unconfirmed lifts claim nothing.
  */
 export const LIFT_LINE_COLOR = "#d61f26";
+export const LIFT_HOLD_COLOR = "#e8890c";
 
 const ASPECT_BONUS: Record<string, number> = {
   北: 12, 东北: 10, 东: 6, 东南: 0, 南: -10, 西南: -8, 西: -3, 西北: 4,

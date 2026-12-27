@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { SkiScene, type Preset } from "./scene";
 import {
-  RUNS, LIFTS, OSM_DATE, DIFF_LABEL, DIFF_COLOR, LIFT_LINE_COLOR,
+  RUNS, LIFTS, OSM_DATE, DIFF_LABEL, DIFF_COLOR, LIFT_LINE_COLOR, LIFT_HOLD_COLOR,
   SNOW_CLASSES, SNOW_CLASS_LABEL, SNOW_CLASS_COLOR,
   boardEntryFor, scoreRun, classifyWeather, recommendMountain,
   bcRecMode, tomorrowSnowData, snowDataComplete, fetchSnowDirect,
@@ -1024,7 +1024,7 @@ export function App() {
               <div className="mt-1 flex shrink-0 items-start gap-2">
                 <p className="min-w-0 flex-1 text-[11px] leading-snug text-[var(--dim)]">
                   官方公布等待分钟的缆车都在这里（按等待从长到短），没公布的不列；
-                  地图上红线=缆车：实线=开放、虚线淡红=未开放
+                  地图上缆车线：实线红=开放、虚线橙=暂停（on hold）、虚线淡红=未开放
                   {waitsCheckedAt
                     ? ` · ${new Date(waitsCheckedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })} 更新`
                     : ""}
@@ -1274,6 +1274,15 @@ export function App() {
                 <span
                   className="inline-block h-[3.5px] w-6 rounded-full shadow-[0_0_0_1.5px_#fff,0_0_0_2px_rgba(60,60,67,0.25)]"
                   style={{
+                    background: `repeating-linear-gradient(90deg, ${LIFT_HOLD_COLOR} 0 9px, transparent 9px 14px)`,
+                  }}
+                />
+                暂停
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span
+                  className="inline-block h-[3.5px] w-6 rounded-full shadow-[0_0_0_1.5px_#fff,0_0_0_2px_rgba(60,60,67,0.25)]"
+                  style={{
                     background: `repeating-linear-gradient(90deg, ${LIFT_LINE_COLOR}99 0 7px, transparent 7px 12px)`,
                   }}
                 />
@@ -1422,15 +1431,19 @@ export function App() {
               </p>
               <p>
                 <strong className="text-[var(--text)]">缆车等待与状态</strong>：官方 lift board
-                上的全部缆车都标了，开/不开只看缆车线本身：按滑雪地图惯例画红色粗线带白色描边，
-                实线=开放、虚线淡红=未开放（暂停/关闭/待开放）。
-                等待分钟数跟在缆车名字后（如「· 3 min」），没有就不写。
+                上的全部缆车都标了，状态看缆车线本身：按滑雪地图惯例画粗线带白色描边，
+                实线红=开放、虚线橙=暂停（on hold，可能恢复）、虚线淡红=关闭/待开放。
+                缆车名字横排标在自己的线上；等待分钟数跟在名字后（如「· 3 min」），
+                没公布就不写；暂停/关闭的在名字后写明「· 暂停」「· 关闭」。
                 排队面板收起时只看 Whistler / Excalibur / Creekside 三条，展开时列出全部公布等待分钟的缆车
                 （5 个一排、按等待从长到短），没公布分钟的不列进来。
                 Peak 2 Peak 只有一个等待值、不分方向；下山（download）排队这里不估算。
                 魔毯和私人的 Kadenwood Gondola 不在官方名单上，按未开放画虚线淡红、名字后不写等待；官方名单上的 Bubly Tube Park 和已拆除的 Horstman
                 T-Bar 在 OSM 里没有线路，地图上没有对应标记。Showcase Quad 对应官方名单里的旧名
                 Showcase T-Bar。数据经 status.live 转发布官方名单，由 GitHub Actions 每 15 分钟抓取一次（见下），页面每 5 分钟自动刷新，也可手动刷新。
+                状态以官方 lift board 为准；个别缆车官方名单与 Epic App 可能不一致
+                （如 2026-12-27 上午 Excalibur Gondola Upper 官方名单写暂停、Epic 显示开放，
+                另一转载源 Trailforks 与官方名单一致），这种情况下地图跟官方名单，实际以现场为准。
                 这个页面托管在 GitHub Pages（静态页面，没有服务器）：天气由浏览器打开页面时
                 直接连 Open-Meteo 拿实时数据，开着页面时定时再刷，没人打开就不用刷；
                 缆车名单不允许浏览器直连，由 GitHub Actions 每 15 分钟抓一次 status.live
