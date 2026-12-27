@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { SkiScene, type Preset } from "./scene";
@@ -192,6 +192,67 @@ const PANEL_TITLE_CLS =
 /** Shared second-line summary style shown while a top panel is collapsed. */
 const PANEL_SUMMARY_CLS =
   "mt-0.5 block truncate text-[13px] font-medium text-[var(--text)] tabular-nums";
+
+/**
+ * Scrollable middle of an expanded top panel. On short phones the panel is
+ * height-capped (72dvh, and the column itself never exceeds the screen) and
+ * only this region scrolls: the title row above and the refresh buttons
+ * below stay pinned and reachable. touch-pan-y + overscroll-contain keep
+ * the swipe inside the panel instead of rotating/panning the 3D map behind
+ * it. A bottom fade with a chevron hints at more content below and
+ * disappears at the end, or when everything fits, so tall phones look
+ * exactly as before (no visible scrollbar either way).
+ */
+function PanelScroll({ label, children }: { label: string; children: ReactNode }) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [moreBelow, setMoreBelow] = useState(false);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const check = () =>
+      setMoreBelow(el.scrollHeight - el.clientHeight - el.scrollTop > 4);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    el.addEventListener("scroll", check, { passive: true });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("scroll", check);
+    };
+  }, []);
+  return (
+    <div className="relative flex min-h-0 flex-col">
+      <div
+        ref={scrollRef}
+        aria-label={label}
+        className="min-h-0 touch-pan-y overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        <div>{children}</div>
+      </div>
+      {moreBelow && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 flex h-9 items-end justify-center bg-gradient-to-t from-white/95 via-white/60 to-transparent pb-0.5"
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="text-[var(--dim)]"
+          >
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function groupIndices(name: string): number[] {
   const out: number[] = [];
@@ -696,20 +757,20 @@ export function App() {
       )}
 
       {/* Top bar: snow summary + layer toggles */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-wrap items-start gap-2 p-3 pt-safe">
-        <div className="pointer-events-auto w-[min(92vw,430px)]">
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex h-full flex-wrap content-start items-start gap-2 p-3 pt-safe">
+        <div className="pointer-events-auto flex max-h-[calc(100dvh_-_var(--twsa-safe-area-inset-top,0px)_-_7.5rem)] min-h-0 w-[min(92vw,430px)] flex-col">
           {/* One card per panel (same structure as the Gondola panel below):
               header button + expanded detail live inside this single card. */}
           <div
             aria-label="WHISTLER BLACKCOMB · 雪况"
-            className={`px-4 ${snowPanelOpen ? "py-3" : "py-2.5"} ${cardCls}`}
+            className={`flex min-h-0 flex-col px-4 ${snowPanelOpen ? "max-h-[72dvh] py-3" : "shrink-0 py-2.5"} ${cardCls}`}
           >
           <button
             type="button"
             aria-label={snowPanelOpen ? "收起雪况面板" : "展开雪况面板"}
             aria-expanded={snowPanelOpen}
             onClick={() => setSnowPanelOpen((v) => !v)}
-            className="block w-full text-left"
+            className="block w-full shrink-0 text-left"
           >
             <span className="flex items-start gap-2">
               <span className="min-w-0">
@@ -775,6 +836,8 @@ export function App() {
           </button>
 
           {snowPanelOpen && (
+            <>
+            <PanelScroll label="雪况详情，可上下滑动">
             <div className="mt-2.5">
               {snowData ? (
                 <>
@@ -871,10 +934,12 @@ export function App() {
                   {snow.isPending ? "正在获取雪况…" : `获取失败${snow.data?.error ? `：${snow.data.error}` : ""}。地图本身不受影响。`}
                 </p>
               )}
-              <div className="mt-3 flex gap-2">
-                <button
-                  type="button"
-                  aria-label="刷新雪况"
+              </div>
+            </PanelScroll>
+            <div className="mt-3 flex shrink-0 gap-2">
+              <button
+                type="button"
+                aria-label="刷新雪况"
                   disabled={refreshSnow.isPending}
                   onClick={() => {
                     refreshSnow.mutate();
@@ -890,23 +955,23 @@ export function App() {
                   onClick={toggleSnow}
                   className={chipBtn(snowOn)}
                 >
-                  雪况热力{snowOn ? "开" : "关"}
-                </button>
-              </div>
+                雪况热力{snowOn ? "开" : "关"}
+              </button>
             </div>
+            </>
           )}
           </div>
 
           <div
             aria-label="Gondola · 排队时间"
-            className={`mt-2 px-4 ${gondolaPanelOpen ? "py-3" : "py-2.5"} ${cardCls}`}
+            className={`mt-2 flex min-h-0 flex-col px-4 ${gondolaPanelOpen ? "max-h-[72dvh] py-3" : "shrink-0 py-2.5"} ${cardCls}`}
           >
             <button
               type="button"
               aria-label={gondolaPanelOpen ? "收起 Gondola · 排队时间" : "展开 Gondola · 排队时间"}
               aria-expanded={gondolaPanelOpen}
               onClick={() => setGondolaPanelOpen((v) => !v)}
-              className="block w-full text-left"
+              className="block w-full shrink-0 text-left"
             >
               <span className="flex items-start gap-2">
                 <span className={PANEL_TITLE_CLS}>Gondola · 排队时间</span>
@@ -916,7 +981,9 @@ export function App() {
                 <span className={PANEL_SUMMARY_CLS}>{gondolaSummary}</span>
               )}
             </button>
-            {gondolaPanelOpen && (gondolas ? (
+            {gondolaPanelOpen && (
+              <PanelScroll label="缆车排队详情，可上下滑动">
+              {gondolas ? (
               waitGrid.length > 0 ? (
                 <div className="mt-2 grid grid-cols-5 gap-x-1 gap-y-2.5">
                   {waitGrid.map((e) => (
@@ -950,9 +1017,11 @@ export function App() {
                     ? "雪场已关闭（BC 15:30 后），缆车未开放；官方状态更新中，自动重试。"
                     : "缆车状态更新中，暂按未开放显示，自动重试中，也可点刷新。"}
               </p>
-            ))}
+              )}
+              </PanelScroll>
+            )}
             {gondolaPanelOpen && (
-              <div className="mt-1 flex items-start gap-2">
+              <div className="mt-1 flex shrink-0 items-start gap-2">
                 <p className="min-w-0 flex-1 text-[11px] leading-snug text-[var(--dim)]">
                   官方公布等待分钟的缆车都在这里（按等待从长到短），没公布的不列；
                   地图上红线=缆车：实线=开放、虚线淡红=未开放
