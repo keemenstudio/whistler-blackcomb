@@ -5,9 +5,9 @@ import { SkiScene, type Preset } from "./scene";
 import {
   RUNS, LIFTS, OSM_DATE, DIFF_LABEL, DIFF_COLOR, LIFT_LINE_COLOR, LIFT_HOLD_COLOR,
   SNOW_CLASSES, SNOW_CLASS_LABEL, SNOW_CLASS_COLOR,
-  boardEntryFor, scoreRun, classifyWeather, recommendMountain,
+  boardEntryFor, applyVillageGondolaRule, scoreRun, classifyWeather, recommendMountain,
   bcRecMode, preOpenScoring, RESORT_OPEN_MINUTES, tomorrowSnowData, snowDataComplete, fetchSnowDirect,
-  type Diff, type LiftBoardEntry, type LiftStatus, type RunScore, type SnowData,
+  type Diff, type DisplayLiftEntry, type LiftStatus, type RunScore, type SnowData,
   type WeatherKind,
 } from "./data";
 
@@ -503,11 +503,10 @@ export function App() {
   const showLiftBoard = liftBoardFresh && !liftStatusLoading;
   const liftStatusUnavailable = !liftStatusLoading && !showLiftBoard;
   const boardByName = useMemo(() => {
-    const map = new Map<string, LiftBoardEntry>();
-    if (showLiftBoard) {
-      for (const entry of waits.data?.data?.lifts ?? []) map.set(entry.name, entry);
-    }
-    return map;
+    if (!showLiftBoard) return new Map<string, DisplayLiftEntry>();
+    // Village gondola rule: Lower open => Upper shown open even when
+    // the board lags it on hold (see applyVillageGondolaRule).
+    return applyVillageGondolaRule(waits.data?.data?.lifts ?? []);
   }, [showLiftBoard, waits.data]);
   /** Board entry per OSM lift, indexed like LIFTS; null = board publishes none. */
   const liftEntries = useMemo(
@@ -531,7 +530,7 @@ export function App() {
     () =>
       [...boardByName.values()]
         .filter(
-          (e): e is LiftBoardEntry & { waitMin: number } =>
+          (e): e is DisplayLiftEntry & { waitMin: number } =>
             e.status === "open" && e.waitMin != null,
         )
         .sort((a, b) => b.waitMin - a.waitMin || a.name.localeCompare(b.name)),
@@ -1360,6 +1359,11 @@ export function App() {
               return (
                 <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm tabular-nums">
                   <span className="font-medium">{STATUS_LABEL[entry.status]}</span>
+                  {entry.inferredOpen ? (
+                    <span className="text-[11px] text-[var(--dim)]">
+                      （官方名单报暂停，下段已开，按开放显示）
+                    </span>
+                  ) : null}
                   {entry.waitMin != null && entry.status === "open" ? (
                     <span>
                       {liftDetail.name === "Peak 2 Peak Gondola" ? "等待（不分方向）" : "下站上山等待"}{" "}
@@ -1581,9 +1585,14 @@ export function App() {
                 魔毯和私人的 Kadenwood Gondola 不在官方名单上，按未开放画虚线淡红、名字后不写等待；官方名单上的 Bubly Tube Park 和已拆除的 Horstman
                 T-Bar 在 OSM 里没有线路，地图上没有对应标记。Showcase Quad 对应官方名单里的旧名
                 Showcase T-Bar。数据经 status.live 转发布官方名单，页面打开和刷新时经 Cloudflare 代理实时获取（见下），开着页面每 5 分钟自动刷新，也可手动刷新。
-                状态以官方 lift board 为准；个别缆车官方名单与 Epic App 可能不一致
-                （如 2026-12-27 上午 Excalibur Gondola Upper 官方名单写暂停、Epic 显示开放，
-                另一转载源 Trailforks 与官方名单一致），这种情况下地图跟官方名单，实际以现场为准。
+                状态以官方 lift board 为准，唯一例外是三条村庄分段 gondola
+                （Excalibur / Whistler Village / Blackcomb 的 Lower 与 Upper）：
+                官方名单的 Upper 段经常滞后（如 2026-12-27 整天、12-28 上午
+                Excalibur Gondola Upper 名单写暂停，Epic 和现场都是开放），
+                分段 gondola 本来就是一条线一起运行，所以 Lower 段开放时
+                Upper 段按开放显示（实线，点开详情会注明），Lower 没开时
+                Upper 跟官方名单；高山椅子不做这种推断，暂停就是暂停。
+                实际仍以现场为准。
                 这个页面托管在 GitHub Pages（静态页面，没有服务器）：天气由浏览器打开页面时
                 直接连 Open-Meteo 拿实时数据，开着页面时定时再刷，没人打开就不用刷；
                 缆车名单不允许浏览器直连 status.live，改经一个 Cloudflare 代理转发：
