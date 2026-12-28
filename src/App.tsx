@@ -195,11 +195,17 @@ const PANEL_SUMMARY_CLS =
 
 /**
  * Scrollable middle of an expanded top panel. On short phones the panel is
- * height-capped (72dvh, and the column itself never exceeds the screen) and
- * only this region scrolls: the title row above and the refresh buttons
- * below stay pinned and reachable. touch-pan-y + overscroll-contain keep
- * the swipe inside the panel instead of rotating/panning the 3D map behind
- * it. A bottom fade with a chevron hints at more content below and
+ * height-capped (72dvh, and the column itself never exceeds the screen
+ * minus the bottom legend/preset stack) and only this region scrolls:
+ * the title row above and the refresh buttons below stay pinned and
+ * reachable. flex-1 + min-h-0 on both the wrapper and the scroller is
+ * what lets the region actually shrink below its content height inside
+ * the capped card (without it the content sized the card and the swipe
+ * had nowhere to go — user 2026-12-27: tab 里没法下滑，手机短就按不到
+ * 刷新）. touch-pan-y + overscroll-contain + stopping touch/wheel
+ * propagation keep the swipe inside the panel instead of
+ * rotating/panning the 3D map behind it. A bottom fade with a chevron
+ * hints at more content below and
  * disappears at the end, or when everything fits, so tall phones look
  * exactly as before (no visible scrollbar either way).
  */
@@ -222,11 +228,13 @@ function PanelScroll({ label, children }: { label: string; children: ReactNode }
     };
   }, []);
   return (
-    <div className="relative flex min-h-0 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       <div
         ref={scrollRef}
         aria-label={label}
-        className="min-h-0 touch-pan-y overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        onTouchMove={(e) => e.stopPropagation()}
+        onWheel={(e) => e.stopPropagation()}
+        className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         <div>{children}</div>
       </div>
@@ -748,17 +756,23 @@ export function App() {
 
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-[var(--bg)] text-[var(--text)]">
-      <div ref={containerRef} className="absolute inset-0" aria-label="Whistler Blackcomb 3D 滑雪地图" />
+      {/* z-0 traps the map labels (peak labels carry z-index:10 inside
+          the label layer) below every UI panel at z-20+. */}
+      <div ref={containerRef} className="absolute inset-0 z-0" aria-label="Whistler Blackcomb 3D 滑雪地图" />
 
       {sceneError && (
-        <div className="absolute inset-0 flex items-center justify-center p-6 text-center">
+        <div className="absolute inset-0 z-10 flex items-center justify-center p-6 text-center">
           <p className="text-sm text-[var(--dim)]">3D 地图加载失败：{sceneError}。请换一个浏览器或设备再试。</p>
         </div>
       )}
 
       {/* Top bar: snow summary + layer toggles */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex h-full flex-wrap content-start items-start gap-2 p-3 pt-safe">
-        <div className="pointer-events-auto flex max-h-[calc(100dvh_-_var(--twsa-safe-area-inset-top,0px)_-_7.5rem)] min-h-0 w-[min(92vw,430px)] flex-col">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex h-full flex-wrap content-start items-start gap-2 p-3 pt-safe">
+        {/* Column cap reserves room for the bottom legend/preset stack
+            (~11.5rem on phones where it wraps to several rows) so an
+            expanded panel's pinned refresh row can never slide under
+            it on a short phone; the scrollable middle absorbs the rest. */}
+        <div className="pointer-events-auto flex max-h-[calc(100dvh_-_var(--twsa-safe-area-inset-top,0px)_-_11.5rem)] min-h-0 w-[min(92vw,430px)] flex-col sm:max-h-[calc(100dvh_-_var(--twsa-safe-area-inset-top,0px)_-_7.5rem)]">
           {/* One card per panel (same structure as the Gondola panel below):
               header button + expanded detail live inside this single card. */}
           <div
@@ -1099,7 +1113,7 @@ export function App() {
 
       {/* Search */}
       {searchOpen && (
-        <div className="absolute inset-x-0 top-0 z-10 flex justify-center p-3 pt-safe">
+        <div className="absolute inset-x-0 top-0 z-30 flex justify-center p-3 pt-safe">
           <div className={`w-full max-w-md p-3.5 ${cardCls}`}>
             <div className="flex items-center gap-2">
               <input
@@ -1135,7 +1149,7 @@ export function App() {
       )}
 
       {/* Bottom stack: detail, legend/filter, presets */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-stretch gap-2 p-3 pb-safe">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-stretch gap-2 p-3 pb-safe">
         {runDetail && (
           <div className={`pointer-events-auto mx-auto w-full max-w-xl p-4 ${cardCls}`}>
             <div className="flex items-start justify-between gap-3">
@@ -1370,7 +1384,7 @@ export function App() {
       </div>
 
       {aboutOpen && (
-        <div className="absolute inset-0 z-20 flex items-end justify-center bg-black/45 p-3 pb-safe sm:items-center">
+        <div className="absolute inset-0 z-40 flex items-end justify-center bg-black/45 p-3 pb-safe sm:items-center">
           <div className="max-h-[86dvh] w-full max-w-lg overflow-y-auto rounded-[20px] border border-[var(--border)] bg-white p-5 shadow-[0_8px_32px_rgba(28,28,30,0.16)]">
             <h2 className="text-lg font-semibold">这张地图有多准</h2>
             <div className="mt-2 space-y-2.5 text-sm leading-relaxed text-[var(--dim)]">
@@ -1405,6 +1419,7 @@ export function App() {
                 判定用 weather_code、当前降雪率和云量：下雪码或降雪 ≥0.1cm/h 为雪天，其中大雪码或 ≥1cm/h 为大雪；
                 云量 ≥80% 或阴/雾/雨码为阴天（雨和雾没有单独档位，按阴天画），云量 ≥30% 为多云，其余晴天。
                 雪花飘移方向跟高山风向走。雪道和缆车线不受雾影响，大雪时也保持可读；天气随雪况一起刷新。
+                天气颜色只在地平线以上（天空），山体模型下方始终是同样的白色/灰色，不随天气变蓝。
               </p>
               <p>
                 <strong className="text-[var(--text)]">今日/明日推荐评分</strong>：合并在雪况面板里，不另占顶部位置。
