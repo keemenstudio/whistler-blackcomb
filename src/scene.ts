@@ -395,6 +395,32 @@ interface Label {
   notOpen?: boolean;
   /** Lift labels: board-confirmed on hold (amber pill accents). */
   onHold?: boolean;
+  /** Lift labels: fallback anchor points along the same cable, best
+   *  first. updateLabels() tries them in order when the primary
+   *  anchor's pill would collide — a fixed anchor that is clear in
+   *  plan view can project onto a neighbour at rotated angles, and
+   *  sliding along the cable rescues the name instead of culling it
+   *  (2026-12-27, user: 名字很多角度显示不出来）. */
+  altPos?: THREE.Vector3[];
+  /** The two village-base gondola lowers: never culled by collision
+   *  or terrain occlusion (still hidden when off-screen / behind the
+   *  camera / lifts layer off). Their parallel cables put the two
+   *  pills on top of each other at overview, and plain priority
+   *  ordering culled Excalibur Lower against Whistler Village Lower
+   *  despite its top rank (user screenshot 2026-12-27). */
+  top?: boolean;
+  /** Whistler Peak / Blackcomb Peak name+elevation: the highest
+   *  label priority of all — placed before every lift pill, never
+   *  collision- or occlusion-culled. If the summit anchor itself is
+   *  taken (only a user-selected lift can be placed earlier),
+   *  updateLabels() shifts the peak label to a nearby clear spot
+   *  instead of hiding it, and its reserved box makes colliding
+   *  lift pills slide along their cable or wait (user 2026-12-27:
+   *  很多视角看不到whistler peak 多少多少m — peak priority 96 sat
+   *  below gondolas at 100+len/120 plus the not-open boost, so
+   *  alpine lift pills claimed the summit space first). Still
+   *  hidden when off-screen / behind the camera. */
+  peak?: boolean;
 }
 
 export class SkiScene {
@@ -1244,11 +1270,15 @@ export class SkiScene {
 
   private buildLabels() {
     const font = "-apple-system,'SF Pro Text','Segoe UI',system-ui,sans-serif";
-    const pois: { name: string; sub: string; x: number; z: number; dy?: number; maxDist?: number; priority: number }[] = [];
+    const pois: { name: string; sub: string; x: number; z: number; dy?: number; maxDist?: number; priority: number; peak?: boolean }[] = [];
     const whistler = PEAKS.find((p) => p.name === "Whistler Mountain");
     const blackcomb = PEAKS.find((p) => p.name === "Blackcomb Peak");
-    if (whistler) pois.push({ name: "Whistler Peak", sub: `${whistler.ele}m`, x: whistler.x, z: whistler.z, priority: 96 });
-    if (blackcomb) pois.push({ name: "Blackcomb Peak", sub: `${blackcomb.ele}m`, x: blackcomb.x, z: blackcomb.z, priority: 96 });
+    // Peak name+elevation outranks every lift pill, including the
+    // two village gondola lowers (10000/9990); only a user-selected
+    // lift (1e6) is placed earlier, and the peak then shifts aside
+    // rather than disappearing (see Label.peak).
+    if (whistler) pois.push({ name: "Whistler Peak", sub: `${whistler.ele}m`, x: whistler.x, z: whistler.z, priority: 20000, peak: true });
+    if (blackcomb) pois.push({ name: "Blackcomb Peak", sub: `${blackcomb.ele}m`, x: blackcomb.x, z: blackcomb.z, priority: 19990, peak: true });
     const roundhouse = this.liftEndpoint("Whistler Village Gondola Upper", true);
     if (roundhouse) pois.push({ name: "Roundhouse", sub: "1,835m", x: roundhouse[0], z: roundhouse[1], maxDist: 14000, priority: 72 });
     const rendezvous = this.liftEndpoint("Blackcomb Gondola Upper", true);
@@ -1265,6 +1295,9 @@ export class SkiScene {
         "text-shadow:0 0 3px #fff,0 0 6px #fff,0 1px 2px rgba(255,255,255,.9);white-space:nowrap;will-change:transform,opacity;transform-origin:0 0";
       el.innerHTML = `${poi.name}<br><span style="font-weight:500;color:#636366">${poi.sub}</span>` +
         `<div style="width:5px;height:5px;border-radius:50%;background:#ff9500;margin:2px auto 0;box-shadow:0 0 0 1.5px #fff"></div>`;
+      // Peak labels paint above lift pills (DOM order alone would
+      // put the later-created pills on top in any residual overlap).
+      if (poi.peak) el.style.zIndex = "10";
       this.labelLayer.appendChild(el);
       this.labels.push({
         el,
@@ -1273,6 +1306,7 @@ export class SkiScene {
         priority: poi.priority,
         kind: "poi",
         liftIndex: null,
+        peak: poi.peak ?? false,
         widthPx: poi.name.length * 6.4 + 10,
         heightPx: 34,
       });
@@ -1288,9 +1322,9 @@ export class SkiScene {
     // (three states kept: solid red open / dashed amber hold /
     // dashed faded red closed). There is no separate base-station
     // chip — that doubled the label count and made the overview
-    // unreadable. Zoom tiers keep the overview sparse: gondolas
-    // always, long chairs next, the rest only when zoomed in;
-    // collision culling in updateLabels() does the remainder.
+    // unreadable. Distance tiers only gate eligibility (carpets
+    // zoom-in only); collision culling in updateLabels() decides
+    // how many names actually fit at each angle.
     //
     // Anchor choice: try several fractions along the cable and keep
     // the one farthest from every OTHER lift's line (so the pill never
@@ -1304,12 +1338,13 @@ export class SkiScene {
       const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (pz - a[1]) * dz) / len2));
       return Math.hypot(px - (a[0] + dx * t), pz - (a[1] + dz * t));
     };
-    // The two village-base gondola lowers outrank every other label
-    // (2026-12-27, user: 改一下优先级 whistler village gondola lower,
-    // excalibur gondola lower): they pick their anchors first and
-    // carry a collision priority far above other gondolas, POIs and
+    // The two village-base gondola lowers outrank every other lift
+    // label (2026-12-27, user: 改一下优先级 whistler village gondola
+    // lower, excalibur gondola lower): they pick their anchors first
+    // and carry a collision priority far above other gondolas and
     // the not-open boost, so their pills always show and are never
-    // culled. The rest of the scheme is unchanged.
+    // culled. Only the two peak labels sit above them. The rest of
+    // the scheme is unchanged.
     const topLabelRank = (name: string) =>
       name === "Whistler Village Gondola Lower" ? 0 :
       name === "Excalibur Gondola Lower" ? 1 : 2;
@@ -1322,13 +1357,13 @@ export class SkiScene {
       );
     });
     const chosenAnchors: [number, number][] = [];
-    const anchorOf = new Map<number, { pos: THREE.Vector3 }>();
+    const anchorOf = new Map<number, { pos: THREE.Vector3; altPos: THREE.Vector3[] }>();
     for (const { lift, i: liftIdx } of anchorOrder) {
       const path = this.cablePaths[liftIdx];
       if (!path || path.total <= 0) continue;
-      const fracs = lift.len < 220 ? [0.5] : [0.24, 0.32, 0.4, 0.48, 0.56, 0.64, 0.72];
-      let best: { pos: THREE.Vector3 } | null = null;
-      let bestScore = -Infinity;
+      const fracs =
+        lift.len < 220 ? [0.5] : [0.18, 0.26, 0.34, 0.42, 0.5, 0.58, 0.66, 0.74, 0.82];
+      const scored: { frac: number; pos: THREE.Vector3; score: number }[] = [];
       for (const frac of fracs) {
         const cand = this.pointOnCable(liftIdx, path.total * frac);
         let clear = 460;
@@ -1344,15 +1379,25 @@ export class SkiScene {
           anchorGap = Math.min(anchorGap, Math.hypot(cand.pos.x - ax, cand.pos.z - az));
         }
         const score = clear + Math.min(anchorGap, 700) * 0.35 - Math.abs(frac - 0.47) * 220;
-        if (score > bestScore) {
-          bestScore = score;
-          best = cand;
-        }
+        scored.push({ frac, pos: cand.pos, score });
       }
-      if (!best) continue;
-      best.pos.y += 14;
-      anchorOf.set(liftIdx, best);
-      chosenAnchors.push([best.pos.x, best.pos.z]);
+      scored.sort((a, b) => b.score - a.score);
+      // Primary anchor plus up to three fallbacks spaced along the
+      // cable, so updateLabels() can slide the pill to a clear spot
+      // at whatever angle the camera is at instead of hiding it.
+      const picked: typeof scored = [];
+      for (const cand of scored) {
+        if (picked.every((p) => Math.abs(p.frac - cand.frac) >= 0.14)) picked.push(cand);
+        if (picked.length >= 4) break;
+      }
+      const primary = picked[0];
+      if (!primary) continue;
+      for (const cand of picked) cand.pos.y += 14;
+      anchorOf.set(liftIdx, {
+        pos: primary.pos,
+        altPos: picked.slice(1).map((cand) => cand.pos),
+      });
+      chosenAnchors.push([primary.pos.x, primary.pos.z]);
     }
     LIFTS.forEach((lift, liftIdx) => {
       const anchor = anchorOf.get(liftIdx);
@@ -1387,14 +1432,24 @@ export class SkiScene {
         lift.type === "gondola" ? 100 + lift.len / 120 :
         lift.type === "chair_lift" ? 58 + lift.len / 90 :
         lift.type === "t-bar" ? 44 : 12;
+      // Distance tiers are eligibility only — collision culling does
+      // the decluttering. The phone overview camera sits ~21km out,
+      // so the old tiers (short chairs 16km, T-bars 13km) excluded
+      // most Whistler-side chairs before collision ever ran and the
+      // overview showed ~7 names (user screenshot 2026-12-27).
+      // Now every chair/T-bar is eligible at overview and the greedy
+      // placement keeps as many as actually fit; carpets stay
+      // zoom-in only.
       const maxDist =
         lift.type === "gondola" ? 42000 :
-        lift.type === "chair_lift" ? (lift.len >= 1700 ? 26000 : 16000) :
-        lift.type === "t-bar" ? 13000 : 7000;
-      const baseWidthPx = display.length * fontPx * 0.64 + 20;
+        lift.type === "chair_lift" ? (lift.len >= 1700 ? 34000 : 26000) :
+        lift.type === "t-bar" ? 20000 : 11000;
+      const baseWidthPx = display.length * fontPx * 0.57 + 18;
       const label: Label = {
         el,
         pos: anchor.pos,
+        altPos: anchor.altPos,
+        top: topLabelRank(lift.name) < 2,
         maxDist,
         priority,
         kind: "lift",
@@ -1403,7 +1458,7 @@ export class SkiScene {
         heightPx: fontPx + 9,
         suffixEl,
         baseWidthPx,
-        suffixCharPx: fontPx * 0.68,
+        suffixCharPx: fontPx * 0.62,
         notOpen: false,
       };
       this.labels.push(label);
@@ -1843,100 +1898,143 @@ export class SkiScene {
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
     const v = new THREE.Vector3();
-    interface Placed { label: Label; x: number; y: number; opacity: number }
+    const cam = this.camera.position;
+    interface Cand { x: number; y: number; dist: number }
+    interface Placed { label: Label; cands: Cand[] }
     const placed: Placed[] = [];
     for (const label of this.labels) {
       if (label.kind === "lift" && !this.liftsVisible) {
         label.el.style.opacity = "0";
         continue;
       }
-      v.copy(label.pos).project(this.camera);
-      const behind = v.z > 1 || v.z < -1;
-      let occluded = false;
-      if (!behind) {
-        const cam = this.camera.position;
-        for (let s = 0.12; s < 0.92; s += 0.08) {
-          const x = cam.x + (label.pos.x - cam.x) * s;
-          const z = cam.z + (label.pos.z - cam.z) * s;
-          const y = cam.y + (label.pos.y - cam.y) * s;
-          if (groundY(x, z) > y + 30) { occluded = true; break; }
+      // Candidate anchors along the cable (primary first). Each is
+      // projected and culled on its own, so a rotated view that
+      // occludes or crowds the primary can still use a fallback.
+      const anchors = label.altPos ? [label.pos, ...label.altPos] : [label.pos];
+      const cands: Cand[] = [];
+      for (const pos of anchors) {
+        const dist = cam.distanceTo(pos);
+        if (dist > label.maxDist) continue;
+        v.copy(pos).project(this.camera);
+        if (v.z > 1 || v.z < -1) continue; // behind camera
+        const sx = (v.x * 0.5 + 0.5) * w;
+        const sy = (-v.y * 0.5 + 0.5) * h;
+        if (sx < -80 || sx > w + 80 || sy < -40 || sy > h + 40) continue;
+        // Terrain occlusion: only a ridge standing well above the
+        // sight line hides a lift pill (130m margin — the old 30m
+        // culled names behind every shoulder at rotated angles,
+        // 2026-12-27). POIs keep the tighter test; the two top
+        // gondola lowers and the two peak labels are never
+        // occlusion-culled (a summit name must survive every angle
+        // the summit itself is on screen).
+        if (!label.top && !label.peak) {
+          const margin = label.kind === "lift" ? 130 : 30;
+          let occluded = false;
+          for (let s = 0.15; s < 0.9; s += 0.075) {
+            const x = cam.x + (pos.x - cam.x) * s;
+            const z = cam.z + (pos.z - cam.z) * s;
+            const y = cam.y + (pos.y - cam.y) * s;
+            if (groundY(x, z) > y + margin) { occluded = true; break; }
+          }
+          if (occluded) continue;
         }
+        cands.push({ x: sx, y: sy, dist });
       }
-      const dist = this.camera.position.distanceTo(label.pos);
-      const sx = (v.x * 0.5 + 0.5) * w;
-      const sy = (-v.y * 0.5 + 0.5) * h;
-      const offscreen = sx < -80 || sx > w + 80 || sy < -40 || sy > h + 40;
-      if (behind || occluded || offscreen || dist > label.maxDist) {
+      if (cands.length === 0) {
         label.el.style.opacity = "0";
         continue;
       }
-      placed.push({ label, x: sx, y: sy, opacity: dist > 24000 ? 0.75 : 1 });
+      placed.push({ label, cands });
     }
     // Greedy declutter by priority (selected lift first, then
     // board-confirmed not-open lifts so a dashed line's name wins its
-    // space): a label that would overlap an already-placed one waits
-    // until the user zooms in.
+    // space). A pill whose primary anchor collides slides to its
+    // next anchor along the cable; only when every anchor collides
+    // does the name wait for a zoom-in.
     const effPriority = (label: Label) =>
       label.liftIndex != null && label.liftIndex === this.selectedLiftIndex
         ? 1e6
         : label.priority + (label.notOpen ? 26 : 0);
     placed.sort((a, b) => effPriority(b.label) - effPriority(a.label));
-    // Placed pills as boxes (center, half-extents, axis) for SAT
-    // collision; horizontal pills use the plain axis-aligned box.
-    interface Obb { cx: number; cy: number; hw: number; hh: number; cos: number; sin: number }
-    const taken: Obb[] = [];
-    const overlaps = (a: Obb, b: Obb) => {
-      const axes: [number, number][] = [
-        [a.cos, a.sin], [-a.sin, a.cos], [b.cos, b.sin], [-b.sin, b.cos],
-      ];
-      const dx = b.cx - a.cx;
-      const dy = b.cy - a.cy;
-      for (const [ax, ay] of axes) {
-        const ra =
-          Math.abs(a.hw * (a.cos * ax + a.sin * ay)) +
-          Math.abs(a.hh * (-a.sin * ax + a.cos * ay));
-        const rb =
-          Math.abs(b.hw * (b.cos * ax + b.sin * ay)) +
-          Math.abs(b.hh * (-b.sin * ax + b.cos * ay));
-        if (Math.abs(dx * ax + dy * ay) > ra + rb) return false;
+    // Placed pills as axis-aligned boxes (horizontal pills).
+    interface Box { cx: number; cy: number; hw: number; hh: number }
+    const taken: Box[] = [];
+    const overlaps = (a: Box, b: Box) =>
+      Math.abs(a.cx - b.cx) < a.hw + b.hw && Math.abs(a.cy - b.cy) < a.hh + b.hh;
+    // Peak labels may shift in screen space around the summit
+    // anchor (up first, then sideways) to dodge the one thing that
+    // can be placed before them — a user-selected lift pill — or
+    // each other; every other label tries only its anchor(s).
+    const peakOffsets: [number, number][] = [
+      [0, 0], [0, -36], [-58, -18], [58, -18], [-76, 12], [76, 12],
+      [0, -68], [-92, -46], [92, -46], [0, 38],
+    ];
+    for (const { label, cands } of placed) {
+      let drawn: { lx: number; y: number; scale: number; dist: number } | null = null;
+      // One placement attempt at a screen position; reserves the
+      // collision box and returns the drawn spot, or null on overlap
+      // (unless force, for the never-culled labels).
+      const attempt = (cand: Cand, dx: number, dy: number, force: boolean) => {
+        // Lift pills shrink with camera distance so the phone
+        // overview (camera ~21km out) is not dominated by full-size
+        // pills; full size from village-zoom distances (~11km)
+        // inward, where the names must be read at a glance.
+        const scale =
+          label.kind === "lift" ? Math.max(0.58, Math.min(1, 11500 / cand.dist)) : 1;
+        // Collision box slightly tighter than the drawn pill
+        // (0.92 width factor, ~1px padding instead of 5/4): pills
+        // may sit close, even kiss edges, rather than vanish —
+        // the old generous boxes culled most names at overview
+        // (2026-12-27). The box uses the screen-clamped center
+        // actually drawn, or clamping could slide a pill into its
+        // neighbour.
+        const hw = (label.widthPx / 2) * scale * 0.92 + 1;
+        const hh = (label.heightPx / 2) * scale + 1;
+        // Edge clamping uses the un-shrunk half width so the drawn
+        // pill never clips off-screen (Kadenwood Gondola did).
+        const hwEdge = (label.widthPx / 2) * scale + 2;
+        const lx = Math.max(hwEdge, Math.min(w - hwEdge, cand.x + dx));
+        // Peak text sits above its anchor dot (translate -130%), so
+        // keep the anchor far enough from the top edge that the
+        // name+elevation never clips off-screen.
+        const ly = label.peak
+          ? Math.max(label.heightPx * 1.35, Math.min(h - 4, cand.y + dy))
+          : cand.y + dy;
+        const box: Box =
+          label.kind === "lift"
+            ? { cx: lx, cy: ly, hw, hh }
+            : { cx: lx, cy: ly - label.heightPx / 2, hw, hh: label.heightPx / 2 + 2 };
+        if (!force && taken.some((t) => overlaps(box, t))) return null;
+        taken.push(box);
+        return { lx, y: ly, scale, dist: cand.dist };
+      };
+      for (const cand of cands) {
+        const offsets = label.peak ? peakOffsets : [[0, 0] as [number, number]];
+        for (const [dx, dy] of offsets) {
+          drawn = attempt(cand, dx, dy, false);
+          if (drawn) break;
+        }
+        if (drawn) break;
       }
-      return true;
-    };
-    for (const { label, x, y, opacity } of placed) {
-      // Lift pills are horizontal (original layout); no rotation.
-      // Lift pills shrink with camera distance so the phone overview
-      // (camera ~21km out) is not dominated by two full-size pills;
-      // full size from village-zoom distances (~11km) inward, where
-      // the names must be read at a glance.
-      const dist = this.camera.position.distanceTo(label.pos);
-      const scale =
-        label.kind === "lift" ? Math.max(0.58, Math.min(1, 11500 / dist)) : 1;
-      const cos = 1;
-      const sin = 0;
-      // Box of the (scaled) pill, centered
-      // on the anchor for lift pills; POI pills sit above their point.
-      // The box uses the screen-clamped center actually drawn, or
-      // clamping could slide a pill into its neighbour.
-      const hw = (label.widthPx / 2) * scale + 5;
-      const hh = (label.heightPx / 2) * scale + 4;
-      const lx = Math.max(hw, Math.min(w - hw, x));
-      const obb: Obb =
-        label.kind === "lift"
-          ? { cx: lx, cy: y, hw, hh, cos, sin }
-          : { cx: lx, cy: y - label.heightPx / 2, hw, hh: label.heightPx / 2 + 5, cos: 1, sin: 0 };
-      if (taken.some((t) => overlaps(obb, t))) {
+      if (!drawn && (label.top || label.peak)) {
+        // Guaranteed visible: both village gondola lowers and both
+        // peak labels show even if every anchor/offset overlaps
+        // something. Draw at the primary anchor and reserve its box
+        // so later (lower-priority) labels still avoid it.
+        drawn = attempt(cands[0]!, 0, 0, true);
+      }
+      if (!drawn) {
         label.el.style.opacity = "0";
         continue;
       }
-      taken.push(obb);
-      label.el.style.opacity = String(opacity);
+      label.el.style.opacity = String(drawn.dist > 24000 ? 0.85 : 1);
       // Labels carry transform-origin:0 0, so translate(lx,y) scale
       // translate(-50%,-50%) puts the pill center exactly on
       // (lx, y) — the center the collision box above assumes.
       label.el.style.transform =
         label.kind === "lift"
-          ? `translate(${lx.toFixed(1)}px, ${y.toFixed(1)}px) scale(${scale.toFixed(3)}) translate(-50%,-50%)`
-          : `translate(${lx.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%,-130%)`;
+          ? `translate(${drawn.lx.toFixed(1)}px, ${drawn.y.toFixed(1)}px) scale(${drawn.scale.toFixed(3)}) translate(-50%,-50%)`
+          : `translate(${drawn.lx.toFixed(1)}px, ${drawn.y.toFixed(1)}px) translate(-50%,-130%)`;
     }
   }
 
