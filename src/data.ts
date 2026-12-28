@@ -130,6 +130,8 @@ export interface SnowData {
   snowfallPast48Cm: number | null;
   snowfallPast72Cm: number | null;
   snowfallNext24Cm: number;
+  /** Next-24h hourly snowfall, alpine band (BC hour + cm), chart series. */
+  hourlySnowfallNext24: { hour: number; cm: number }[];
   rainPast24Mm: number | null;
   snowDepthAlpineCm: number | null;
   bands: SnowBand[];
@@ -498,7 +500,9 @@ export function snowVerdict(snow: SnowData): string {
  * time; from 15:30 BC until midnight the pick is 明日推荐 (scored from
  * tomorrow's forecast, lift/queue terms neutral — tomorrow's lift status
  * isn't published yet), and from midnight through 15:29 BC it is 今日推荐
- * from live data. BC time, never the phone's local time: BC is on
+ * — forecast-scored with neutral lift/queue terms before lifts open
+ * (preOpenScoring below), live once opening is underway. BC time, never
+ * the phone's local time: BC is on
  * permanent daylight time (UTC-7 year-round), so a fixed UTC-7 offset is
  * the BC wall clock — no PST fallback, no device timezone.
  */
@@ -516,6 +520,47 @@ export interface RecModeInfo {
 
 const BC_OFFSET_MS = -7 * 60 * 60 * 1000; // permanent DST
 export const RESORT_CLOSE_MINUTES = 15 * 60 + 30;
+/** Gondolas start ~08:30 BC, alpine lifts ~09:00. */
+export const RESORT_OPEN_MINUTES = 8 * 60 + 30;
+/** Pre-open forecast scoring never extends past 09:00 BC: still all
+ *  closed then is a real closure day and scores live (tanked). */
+export const PREOPEN_END_MINUTES = 9 * 60;
+
+/**
+ * Pre-open 今日推荐: before lifts open the board reads all-closed, and
+ * scoring that live tanked both mountains (2026-12-28 06:09 BC: 今日
+ * score 4.7 purely because 缆车可达性 35% scored 0 pre-opening). So
+ * until opening is underway the pick scores like 明日 mode but for
+ * today — forecast snow/wind/terrain, lift-access and queue terms
+ * neutral, note 缆车未开/未公布. Opening underway = at least half the
+ * board lifts open (gondola segments alone are ~8 of 28 entries, so
+ * "first lift open" would flip live while the alpine is still shut
+ * and re-tank the score). Rules:
+ * - BC >= 15:30: 明日 mode, never pre-open.
+ * - BC < 08:30: pre-open unless half the board is already open
+ *   (early upload); no board needed — forecast only.
+ * - 08:30-08:59: pre-open only while a fresh board shows opening not
+ *   yet underway (delayed opening); board unavailable => not
+ *   pre-open, the live fresh-board rule applies (no score).
+ * - BC >= 09:00: live, even if everything is still closed.
+ */
+export function preOpenScoring(args: {
+  bcMinutes: number;
+  /** Fresh board entries, or null when no fresh board response. */
+  board: LiftBoardEntry[] | null;
+}): boolean {
+  const { bcMinutes, board } = args;
+  if (bcMinutes >= RESORT_CLOSE_MINUTES || bcMinutes >= PREOPEN_END_MINUTES) {
+    return false;
+  }
+  const openingUnderway =
+    board != null &&
+    board.length > 0 &&
+    board.filter((e) => e.status === "open").length * 2 >= board.length;
+  if (openingUnderway) return false;
+  if (bcMinutes < RESORT_OPEN_MINUTES) return true;
+  return board != null && board.length > 0;
+}
 
 export function bcRecMode(nowMs: number): RecModeInfo {
   const bc = new Date(nowMs + BC_OFFSET_MS);
@@ -733,6 +778,15 @@ export async function fetchSnowDirect(): Promise<SnowData> {
     snowfallPast48Cm: sumRange(ref.snowfall, idx - 47, idx),
     snowfallPast72Cm: sumRange(ref.snowfall, idx - 71, idx),
     snowfallNext24Cm: sumRange(ref.snowfall, idx + 1, idx + 24),
+    // Next-24h hourly snowfall (alpine band, BC hour stamps) for the
+    // snow panel's bar chart; same window as snowfallNext24Cm.
+    hourlySnowfallNext24: Array.from({ length: 24 }, (_, k) => {
+      const i = idx + 1 + k;
+      return {
+        hour: Number((ref.time[i] ?? "").slice(11, 13)) || 0,
+        cm: Math.round((ref.snowfall[i] ?? 0) * 100) / 100,
+      };
+    }),
     rainPast24Mm: sumRange(ref.rain, idx - 23, idx),
     snowDepthAlpineCm: depth != null ? Math.round(depth * 100) : null,
     bands,
@@ -764,8 +818,8 @@ export async function fetchSnowDirect(): Promise<SnowData> {
 }
 
 /**
- * 今日/明日推荐：Whistler vs Blackcomb. 今日 (BC 00:00–15:29) is scored
- * from live inputs only —
+ * 今日/明日推荐：Whistler vs Blackcomb. 今日 live (opening underway
+ * through 15:29 BC) is scored from live inputs only —
  * lift-board status/waits (fresh board required; while status is loading
  * or stale there is no recommendation, same conservative rule as the
  * cable styling), Open-Meteo snow/weather, and the baked run/lift
@@ -781,6 +835,10 @@ export async function fetchSnowDirect(): Promise<SnowData> {
  * (tomorrowSnowData), with 缆车可达性/排队 at neutral values for both
  * mountains — tomorrow's lift status and queues aren't published, and
  * the closed evening board must not tank both scores — and no route.
+ * Pre-open 今日 (preOpenScoring: BC before opening is underway, capped
+ * 09:00) scores the same neutral way on today's forecast instead of
+ * the all-closed early board, with a 缆车未开/未公布 note; once half
+ * the board is open (or 09:00) it switches to live scoring.
  *
  * User's on-mountain experience (2026-12-26): on a particularly icy day
  * Whistler is the better mountain (groomed runs and terrain are friendlier
@@ -870,9 +928,12 @@ export interface Recommendation {
   winner: MountainId | null;
   headline: string;
   reasons: string[];
-  /** 明日 mode only: why this is tomorrow's pick and that lift/queue
-   *  terms are neutral. Null for 今日. */
+  /** 明日 / pre-open 今日 only: why lift/queue terms are neutral.
+   *  Null for live 今日. */
   note: string | null;
+  /** True when this 今日 pick is pre-open forecast scoring (lifts not
+   *  open yet, neutral lift/queue terms). Always false for 明日. */
+  preOpen: boolean;
   /** Suggested way up when Whistler wins but its village gondola queue
    *  is much longer than Excalibur's: up Blackcomb, then Peak 2 Peak
    *  across. Null when that doesn't apply (incl. Peak 2 Peak not open). */
@@ -889,10 +950,16 @@ export function recommendMountain(args: {
    *  `scores` built from tomorrowSnowData and uses neutral lift/queue
    *  terms. */
   mode?: RecMode;
+  /** Pre-open 今日 (see preOpenScoring): today's forecast with neutral
+   *  lift/queue terms, like 明日 but labelled 今日. Ignored for 明日. */
+  preOpen?: boolean;
 }): Recommendation {
   const { snow, scores, liftEntries } = args;
   const mode: RecMode = args.mode ?? "today";
   const tomorrow = mode === "tomorrow";
+  const preOpen = !tomorrow && (args.preOpen ?? false);
+  /** Lift/queue terms neutral (status unpublished / lifts not open). */
+  const neutralLifts = tomorrow || preOpen;
   const dayLabel = tomorrow ? "明日" : "今日";
   const entryByLift = new Map<string, LiftBoardEntry | null>();
   LIFTS.forEach((lift, i) => entryByLift.set(lift.name, liftEntries[i] ?? null));
@@ -1016,11 +1083,13 @@ export function recommendMountain(args: {
 
     const holdPenalty = alpineW > 0 ? (alpineHoldW / alpineW) * 25 : 0;
     const terrainMax = Math.max(TERRAIN_LEN.whistler, TERRAIN_LEN.blackcomb, 1);
-    if (tomorrow) {
-      // Tomorrow's lift status/queues aren't published: neutral access
-      // (85, a normal open day) and queue (65, same neutral as an
-      // unpublished wait) for both mountains, so the pick turns on
-      // forecast snow/wind/terrain only. Disclosed in the note.
+    if (neutralLifts) {
+      // Tomorrow's / pre-open lift status and queues aren't published
+      // yet: neutral access (85, a normal open day) and queue (65,
+      // same neutral as an unpublished wait) for both mountains, so
+      // the pick turns on forecast snow/wind/terrain only and the
+      // all-closed early/evening board can't tank the score.
+      // Disclosed in the note.
       return {
         access: 85,
         queue: 65,
@@ -1158,7 +1227,7 @@ export function recommendMountain(args: {
         : `高山风 ${Math.round(wind)} km/h 偏大，高山缆车可能随时 hold`,
     });
   }
-  if (!tomorrow && (b.avgWait == null || w.avgWait == null)) {
+  if (!neutralLifts && (b.avgWait == null || w.avgWait == null)) {
     reasons.push({
       weight: 4,
       text: "有关键缆车等待未公布，排队项按中性分处理，不估算等待",
@@ -1188,7 +1257,7 @@ export function recommendMountain(args: {
   // estimated), Excalibur's two segments open, and Peak 2 Peak confirmed
   // open; otherwise no route line.
   let route: string | null = null;
-  if (!tomorrow && winner === "whistler") {
+  if (!neutralLifts && winner === "whistler") {
     const wvg = entryByLift.get("Whistler Village Gondola Lower") ?? null;
     const excLow = entryByLift.get("Excalibur Gondola Lower") ?? null;
     const excUp = entryByLift.get("Excalibur Gondola Upper") ?? null;
@@ -1213,7 +1282,10 @@ export function recommendMountain(args: {
     headline,
     note: tomorrow
       ? "雪场已关（BC 时间 15:30 后），按明天预报评分；明天缆车状态未公布，缆车可达性与排队按中性分处理。"
-      : null,
+      : preOpen
+        ? "缆车未开/未全部开放（BC 时间 9:00 前），按今日预报评分；缆车可达性与排队按中性分处理，缆车开放过半后切换实时评分。"
+        : null,
+    preOpen,
     route,
     reasons: reasons
       .sort((a, b2) => b2.weight - a.weight)
