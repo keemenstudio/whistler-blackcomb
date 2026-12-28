@@ -6,7 +6,7 @@ import {
   RUNS, LIFTS, OSM_DATE, DIFF_LABEL, DIFF_COLOR, LIFT_LINE_COLOR, LIFT_HOLD_COLOR,
   SNOW_CLASSES, SNOW_CLASS_LABEL, SNOW_CLASS_COLOR,
   boardEntryFor, scoreRun, classifyWeather, recommendMountain,
-  bcRecMode, tomorrowSnowData, snowDataComplete, fetchSnowDirect,
+  bcRecMode, preOpenScoring, RESORT_OPEN_MINUTES, tomorrowSnowData, snowDataComplete, fetchSnowDirect,
   type Diff, type LiftBoardEntry, type LiftStatus, type RunScore, type SnowData,
   type WeatherKind,
 } from "./data";
@@ -209,6 +209,96 @@ const PANEL_SUMMARY_CLS =
  * disappears at the end, or when everything fits, so tall phones look
  * exactly as before (no visible scrollbar either way).
  */
+/**
+ * Next-24h hourly snowfall bars (Apple Weather precipitation style,
+ * kept flat): blue bars scaled to the peak hour (min scale 1cm/h so
+ * trace snow doesn't tower), hour ticks every 6 bars, peak + total in
+ * the title row. Mini y-axis (user 2026-12-28: 加上 y axis，mini 的
+ * 就行）: just three small cm/h ticks — scale top, half, 0 — with
+ * light dashed gridlines at the top/half marks; height stays 44px.
+ * One chart only, per user. Hidden when the snapshot predates the
+ * hourly series.
+ */
+function HourlySnowChart({
+  hourly,
+  totalCm,
+}: {
+  hourly: { hour: number; cm: number }[];
+  totalCm: number;
+}) {
+  if (!hourly.length) return null;
+  const peak = Math.max(...hourly.map((h) => h.cm));
+  const scale = Math.max(1, peak);
+  const fmtTick = (v: number) => v.toFixed(1).replace(/\.0$/, "");
+  const yTicks = [
+    { label: `${fmtTick(scale)}cm/h`, className: "top-0" },
+    { label: fmtTick(scale / 2), className: "top-1/2 -translate-y-1/2" },
+    { label: "0", className: "bottom-0" },
+  ];
+  return (
+    <div
+      className="mt-2.5"
+      role="img"
+      aria-label={`未来24小时逐小时降雪预报，共 ${totalCm.toFixed(1)} 厘米，峰值每小时 ${peak.toFixed(1)} 厘米`}
+    >
+      <div className="flex items-baseline justify-between text-xs">
+        <span className="font-semibold">未来24小时降雪</span>
+        <span className="tabular-nums text-[var(--dim)]">
+          {peak > 0 ? `峰值 ${peak.toFixed(1)}cm/h · ` : ""}共 {totalCm.toFixed(1)}cm
+        </span>
+      </div>
+      <div className="mt-1 flex gap-1">
+        <div
+          aria-hidden="true"
+          className="relative h-11 w-9 shrink-0 text-[9px] leading-none tabular-nums text-[var(--dim)]"
+        >
+          {yTicks.map((t) => (
+            <span key={t.label} className={`absolute right-0 ${t.className}`}>
+              {t.label}
+            </span>
+          ))}
+        </div>
+        <div className="relative min-w-0 flex-1">
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 top-0 border-t border-dashed border-[rgba(60,60,67,0.18)]"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 top-1/2 border-t border-dashed border-[rgba(60,60,67,0.18)]"
+          />
+          <div className="relative flex h-11 items-end gap-[2px] border-b border-[rgba(60,60,67,0.25)]">
+            {hourly.map((h, i) => (
+              <div
+                key={i}
+                title={`${h.hour}:00 · ${h.cm.toFixed(1)}cm`}
+                className="min-w-0 flex-1 rounded-t-[2px] bg-[var(--accent)]"
+                style={{
+                  height: h.cm > 0 ? `${Math.max(7, (h.cm / scale) * 100)}%` : 0,
+                  opacity: h.cm > 0 ? 0.55 + 0.45 * (h.cm / scale) : 0,
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+      <div
+        className="mt-0.5 grid pl-10"
+        style={{ gridTemplateColumns: `repeat(${hourly.length}, 1fr)` }}
+      >
+        {hourly.map((h, i) => (
+          <span
+            key={i}
+            className="overflow-visible whitespace-nowrap text-center text-[10px] tabular-nums text-[var(--dim)]"
+          >
+            {i % 6 === 0 ? `${h.hour}:00` : ""}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function PanelScroll({ label, children }: { label: string; children: ReactNode }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [moreBelow, setMoreBelow] = useState(false);
@@ -459,7 +549,9 @@ export function App() {
    */
   const liftBoardDegraded = isTomorrow
     ? "雪场已关闭 · 缆车未开放（状态更新中）"
-    : "缆车状态更新中，暂按未开放显示";
+    : recMode.bcMinutes < RESORT_OPEN_MINUTES
+      ? "缆车未开（BC 8:30 后陆续开放）· 状态更新中"
+      : "缆车状态更新中，暂按未开放显示";
   const gondolaSummary = gondolas
     ? gondolas
         .map((g) => {
@@ -493,11 +585,16 @@ export function App() {
    * no third top panel. The switch is BC time (permanent DST, UTC-7),
    * never the phone's timezone: BC 15:30 (resort closed) → 明日推荐 from
    * tomorrow's forecast with neutral lift/queue terms and no lift-board
-   * requirement; BC midnight–15:29 → 今日推荐 from live data, which
-   * needs snow data plus a FRESH lift board (while status is
-   * loading/stale there is no score at all, same conservative rule as
-   * the cable styling, so a refresh never shows a stale pick). The 30s
-   * BC tick above flips the mode at 15:30 / midnight without a reload.
+   * requirement; pre-open 今日 (before opening is underway, capped
+   * 09:00 BC — see preOpenScoring) → 今日推荐 from today's forecast,
+   * also neutral lift/queue and no board requirement before 08:30, so
+   * the all-closed early board can't tank the score; otherwise 今日推荐
+   * from live data, which needs snow data plus a FRESH lift board
+   * (while status is loading/stale there is no score at all, same
+   * conservative rule as the cable styling, so a refresh never shows
+   * a stale pick). The 30s BC tick above flips the mode at 15:30 /
+   * midnight / 09:00 without a reload, and the 5-minute board refetch
+   * flips pre-open → live once half the board is open.
    */
   // On the 15:30 / midnight flip, pull a fresh forecast so the new
   // mode scores current numbers, not the pre-flip snapshot.
@@ -523,6 +620,16 @@ export function App() {
     () => (tomorrowSnow ? RUNS.map((r) => scoreRun(r, tomorrowSnow)) : null),
     [tomorrowSnow],
   );
+  /** Pre-open 今日 forecast scoring (see preOpenScoring in data.ts).
+   *  Board evidence uses the last fresh response even mid-refetch so
+   *  the score doesn't flicker off every 5 minutes; a failed refresh
+   *  clears liftBoardFresh and the conservative rule returns. */
+  const preOpen =
+    !isTomorrow &&
+    preOpenScoring({
+      bcMinutes: recMode.bcMinutes,
+      board: liftBoardFresh ? (waits.data?.data?.lifts ?? null) : null,
+    });
   const recommendation = useMemo(() => {
     if (isTomorrow) {
       return tomorrowSnow && tomorrowScores
@@ -534,10 +641,21 @@ export function App() {
           })
         : null;
     }
+    if (preOpen) {
+      return snowData && scores
+        ? recommendMountain({
+            snow: snowData,
+            scores,
+            liftEntries: [],
+            mode: "today",
+            preOpen: true,
+          })
+        : null;
+    }
     return snowData && scores && showLiftBoard
       ? recommendMountain({ snow: snowData, scores, liftEntries, mode: "today" })
       : null;
-  }, [isTomorrow, tomorrowSnow, tomorrowScores, snowData, scores, showLiftBoard, liftEntries]);
+  }, [isTomorrow, tomorrowSnow, tomorrowScores, preOpen, snowData, scores, showLiftBoard, liftEntries]);
   /** Collapsed snow-panel suffix: 「今日选择 Blackcomb 8.5」 /
    *  「明日选择 Blackcomb 8.5」 (winner only, 10-point score; both
    *  scores show in the expanded panel). */
@@ -877,6 +995,11 @@ export function App() {
                     </span>
                   </div>
 
+                  <HourlySnowChart
+                    hourly={snowData.hourlySnowfallNext24 ?? []}
+                    totalCm={snowData.snowfallNext24Cm}
+                  />
+
                   <div className="mt-3 border-t border-[var(--border)] pt-2.5">
                     {recommendation ? (
                       <>
@@ -914,8 +1037,10 @@ export function App() {
                         </ul>
                         <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--dim)]">
                           {isTomorrow
-                            ? "满分10分：缆车可达性35% · 排队20%（明日未公布，两项按中性分）· 雪质25%（特别冰时 Whistler 加成）· 风和能见度10% · 地形10%（雪道总长度对比），按明日预报（新雪、冻结线、气温、风）评分，分高者为明日选择。BC 时间次日凌晨起恢复今日推荐。"
-                            : "满分10分：缆车可达性35% · 排队20% · 雪质25%（特别冰时 Whistler 加成）· 风和能见度10% · 地形10%（雪道总长度对比），分高者为今日选择。Whistler 胜出但村里 gondola 排队比 Excalibur 多 15 分钟以上时，会给出先上 Blackcomb 再 Peak 2 Peak 过去的路线。BC 时间 15:30 雪场关闭后切换为明日推荐。"}
+                            ? "满分10分：缆车35% · 排队20%（未公布，中性分）· 雪质25% · 风/能见度10% · 地形10%，按明日预报评分。"
+                            : recommendation.preOpen
+                              ? "满分10分：缆车35% · 排队20%（未开/未公布，中性分）· 雪质25% · 风/能见度10% · 地形10%，按今日预报评分，开放过半后转实时。"
+                              : "满分10分：缆车35% · 排队20% · 雪质25%（冰天 Whistler 加成）· 风/能见度10% · 地形10%，分高者为今日选择。"}
                         </p>
                       </>
                     ) : (
@@ -1020,7 +1145,7 @@ export function App() {
                 </div>
               ) : (
                 <p className="mt-1 text-sm text-[var(--dim)]">
-                  现在没有公布等待分钟的缆车（雪场已关或官方未发布）
+                  现在没有公布等待分钟的缆车（雪场未开/已关或官方未发布）
                 </p>
               )
             ) : (
@@ -1419,14 +1544,14 @@ export function App() {
                 判定用 weather_code、当前降雪率和云量：下雪码或降雪 ≥0.1cm/h 为雪天，其中大雪码或 ≥1cm/h 为大雪；
                 云量 ≥80% 或阴/雾/雨码为阴天（雨和雾没有单独档位，按阴天画），云量 ≥30% 为多云，其余晴天。
                 雪花飘移方向跟高山风向走。雪道和缆车线不受雾影响，大雪时也保持可读；天气随雪况一起刷新。
-                天气颜色只在地平线以上（天空），山体模型下方始终是同样的白色/灰色，不随天气变蓝。
+                天气颜色只在地平线以上（天空），山体模型下方始终是同样的白色/灰色，不随天气变蓝。雪况展开面板里的未来24小时降雪柱状图是高山带逐小时预报（纵轴 cm/h，时间是 BC 时间），wttr.in / 7Timer 备用源只有 3 小时量、均分到每小时。
               </p>
               <p>
                 <strong className="text-[var(--text)]">今日/明日推荐评分</strong>：合并在雪况面板里，不另占顶部位置。
                 按 BC 时间切换（BC 永久夏令时 UTC-7，不用手机本地时间）：BC 15:30 雪场关闭后到午夜是<em>明日推荐</em>，
                 用明天预报评分——新雪是今晚到明天下午的预报累计，冻结线、气温、风是明天白天（8:00–15:00）的值；
                 明天缆车状态未公布，缆车可达性和排队两项两边都按中性分，胜负由预报雪质、风和地形决定，也不给 Peak 2 Peak 路线。
-                BC 次日凌晨到 15:30 前恢复<em>今日推荐</em>，用实时缆车和雪况。
+                BC 次日凌晨起恢复<em>今日推荐</em>：清晨缆车未开时（BC 9:00 前且开放未过半）先按今日预报评分，缆车可达性和排队两项按中性分，清晨全关不会把分数拉低；缆车开放过半或 BC 9:00 后切换实时缆车评分，9:00 后仍全关就按真实关闭打分。
                 Whistler 与 Blackcomb 各满分 10 分（一位小数），五项加权：<em>缆车可达性 35%</em>（关键缆车按重要性加权的开放比例，
                 高山缆车权重最高，暂停/待开放只算部分；Peak 2 Peak 是两山连接线，不计入任何一边）、
                 <em>排队 20%</em>（上山 gondola 与关键缆车已公布等待的加权平均；没公布等待不估算，那边排队项按中性分处理并在理由里注明）、
@@ -1437,11 +1562,11 @@ export function App() {
                 <em>风和能见度 10%</em>（高山风速/阵风与天气档位，两山共用同一片天，有高山缆车暂停的那边额外扣分）、
                 <em>地形 10%</em>（两座山雪道总长度对比，各难度等权，不分水平）。
                 分高的一座标蓝色并写明「今日选择」或「明日选择」，另一座黑色；只有完全同分才写「两边接近」。
-                <em>路线</em>（只在今日推荐）：今日选择是 Whistler、但 Whistler Village Gondola 已公布排队比 Excalibur 多 15 分钟以上时，
+                <em>路线</em>（只在今日实时推荐，缆车开放后）：今日选择是 Whistler、但 Whistler Village Gondola 已公布排队比 Excalibur 多 15 分钟以上时，
                 分数下面会给一行路线——先坐 Excalibur 上 Blackcomb，再 Peak 2 Peak 过去；Peak 2 Peak 未开放、
                 Excalibur 未全开或任一等待未公布时不给这条路线（等待不估算）。路线只改上山方式，不改分数。
-                今日推荐在缆车状态加载中或过期时不给分（和缆车线暂按未开放同一原则），确认后才出现；
-                明日推荐不依赖缆车板，关门后照常给分。
+                今日实时推荐在缆车状态加载中或过期时不给分（和缆车线暂按未开放同一原则），确认后才出现；
+                清晨开门前的今日预报推荐和明日推荐不依赖缆车板，照常给分。
                 收起雪况面板时第二行末尾带「今日/明日选择」和胜者分数，展开看两座山分数和三条理由。
               </p>
               <p>
