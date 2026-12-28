@@ -244,8 +244,18 @@ const smooth = (a: number, b: number, v: number) => {
   return t * t * (3 - 2 * t);
 };
 
-/** Haze color the model edges dissolve into (matches sky horizon / fog). */
-const HAZE = new THREE.Color("#eef3f7");
+/** Haze color the model edges dissolve into: neutral white/grey in
+ *  every weather tier, matching the below-horizon ground (see
+ *  GROUND below) so the model never sits on a blue field. */
+const HAZE = new THREE.Color("#edf0f0");
+
+/** Below-terrain / below-horizon ground color: the same white/grey in
+ *  all weather tiers (user 2026-12-27: 山体下面应该都是一样的白色/灰色，
+ *  不应该因为天气 3D 模型下面就蓝色了）. Weather tints only the sky
+ *  above the horizon; the apron disc under the terrain and the sky
+ *  dome's lower hemisphere stay this neutral tone. */
+const GROUND = "#e6eaeb";
+const APRON_INNER = "#eff1f1";
 
 /**
  * Edge feather alpha: 1 in the interior, easing to 0 at the terrain rim so
@@ -319,7 +329,7 @@ const WEATHER_LOOK: Record<WeatherKind, WeatherParams> = {
     cloudColor: "#ffffff", cloudAmt: 0.1, sunGlow: 1,
     fogColor: "#dcecf7", fogNear: 24000, fogFar: 60000,
     hemi: 1.25, sun: 1.3, terrainTint: "#fff8ec",
-    apronInner: "#e3eef6", apronOuter: "#eef6fc",
+    apronInner: APRON_INNER, apronOuter: GROUND,
     snowDensity: 0, snowSizePx: 3, snowOpacity: 0, snowFall: 400,
   }),
   partly: weatherParams({
@@ -327,7 +337,7 @@ const WEATHER_LOOK: Record<WeatherKind, WeatherParams> = {
     cloudColor: "#f7fafc", cloudAmt: 0.48, sunGlow: 0.55,
     fogColor: "#e2ecf3", fogNear: 19000, fogFar: 52000,
     hemi: 1.15, sun: 1.05, terrainTint: "#fbfdff",
-    apronInner: "#e9eff4", apronOuter: "#f4f8fb",
+    apronInner: APRON_INNER, apronOuter: GROUND,
     snowDensity: 0, snowSizePx: 3, snowOpacity: 0, snowFall: 400,
   }),
   overcast: weatherParams({
@@ -335,7 +345,7 @@ const WEATHER_LOOK: Record<WeatherKind, WeatherParams> = {
     cloudColor: "#d7dde1", cloudAmt: 0.95, sunGlow: 0,
     fogColor: "#dde3e6", fogNear: 13000, fogFar: 42000,
     hemi: 0.95, sun: 0.35, terrainTint: "#eef1f3",
-    apronInner: "#e2e7ea", apronOuter: "#eceff0",
+    apronInner: APRON_INNER, apronOuter: GROUND,
     snowDensity: 0, snowSizePx: 3, snowOpacity: 0, snowFall: 400,
   }),
   snow: weatherParams({
@@ -343,7 +353,7 @@ const WEATHER_LOOK: Record<WeatherKind, WeatherParams> = {
     cloudColor: "#e2e7ea", cloudAmt: 0.92, sunGlow: 0,
     fogColor: "#e0e6e9", fogNear: 11000, fogFar: 36000,
     hemi: 1, sun: 0.3, terrainTint: "#f2f5f7",
-    apronInner: "#e6ebed", apronOuter: "#eff2f3",
+    apronInner: APRON_INNER, apronOuter: GROUND,
     snowDensity: 0.8, snowSizePx: 6.8, snowOpacity: 0.95, snowFall: 560,
   }),
   heavySnow: weatherParams({
@@ -351,7 +361,7 @@ const WEATHER_LOOK: Record<WeatherKind, WeatherParams> = {
     cloudColor: "#d3dade", cloudAmt: 1, sunGlow: 0,
     fogColor: "#dbe2e5", fogNear: 8500, fogFar: 30000,
     hemi: 0.92, sun: 0.22, terrainTint: "#e9edf0",
-    apronInner: "#dde4e7", apronOuter: "#e8edee",
+    apronInner: APRON_INNER, apronOuter: GROUND,
     snowDensity: 1, snowSizePx: 9.5, snowOpacity: 1, snowFall: 800,
   }),
 };
@@ -517,7 +527,13 @@ export class SkiScene {
     container.appendChild(this.renderer.domElement);
 
     this.labelLayer = document.createElement("div");
-    this.labelLayer.style.cssText = "position:absolute;inset:0;overflow:hidden;pointer-events:none";
+    // z-index:1 keeps labels above the canvas but inside the map
+    // container's stacking context (App gives it z-0), so the peak
+    // labels' own z-index:10 can never paint over the top panels
+    // (user 2026-12-27: 展开 tab 时 Whistler/Blackcomb Peak 字体还是
+    // 显示在面板文字上面）. UI panels sit at z-20+ in App.
+    this.labelLayer.style.cssText =
+      "position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:1";
     container.appendChild(this.labelLayer);
 
     this.camera = new THREE.PerspectiveCamera(42, 1, 50, 120000);
@@ -571,6 +587,7 @@ export class SkiScene {
         uTop: { value: new THREE.Color("#5b9bd8") },
         uMid: { value: new THREE.Color("#a8cbe8") },
         uHorizon: { value: new THREE.Color("#eef4f8") },
+        uGround: { value: new THREE.Color(GROUND) },
         uCloudColor: { value: new THREE.Color("#f7fafc") },
         uCloudAmt: { value: 0.48 },
         uSunGlow: { value: 0.55 },
@@ -579,7 +596,7 @@ export class SkiScene {
       },
       vertexShader: "varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }",
       fragmentShader: `varying vec3 vP;
-        uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uHorizon;
+        uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uHorizon; uniform vec3 uGround;
         uniform vec3 uCloudColor; uniform float uCloudAmt;
         uniform float uSunGlow; uniform vec3 uSunDir; uniform float uTime;
         float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
@@ -598,16 +615,21 @@ export class SkiScene {
           vec3 dir = normalize(vP);
           float h = dir.y;
           vec3 c = h > 0.18 ? mix(uMid, uTop, smoothstep(0.18,0.75,h))
-                            : mix(uHorizon, uMid, smoothstep(-0.05,0.18,h));
+                            : mix(uHorizon, uMid, smoothstep(0.0,0.18,h));
+          // Below the horizon the dome is the neutral ground tone in
+          // every tier — weather blue lives only above the horizon, so
+          // the area under the terrain model stays white/grey.
+          float above = smoothstep(-0.01, 0.05, h);
+          c = mix(uGround, c, above);
           // Sun glow (晴天/多云 only; uSunGlow fades to 0 under cloud).
           float sd = max(dot(dir, uSunDir), 0.0);
-          c += vec3(1.0,0.93,0.78) * uSunGlow * (pow(sd, 220.0) * 0.9 + pow(sd, 10.0) * 0.22);
+          c += vec3(1.0,0.93,0.78) * uSunGlow * above * (pow(sd, 220.0) * 0.9 + pow(sd, 10.0) * 0.22);
           // Cloud layer projected on the dome, drifting slowly; fades out
           // at the horizon so it never slices into the terrain feather.
           vec2 cuv = dir.xz / (abs(h) + 0.30) * 1.35 + vec2(uTime * 0.006, uTime * 0.0025);
           float n = fbm(cuv * 1.7);
           float cover = smoothstep(1.0 - uCloudAmt - 0.28, 1.0 - uCloudAmt + 0.38, n);
-          cover *= smoothstep(-0.02, 0.24, h);
+          cover *= smoothstep(0.01, 0.24, h);
           vec3 cloud = uCloudColor * (0.90 + 0.14 * n);
           c = mix(c, cloud, cover * 0.92);
           gl_FragColor = vec4(c,1.0);
@@ -618,14 +640,17 @@ export class SkiScene {
 
     // Soft apron under the terrain: a valley-height disc whose alpha falls
     // off radially, so the feathered terrain rim dissolves into a haze
-    // plain (tinted per weather) instead of floating against the sky.
+    // plain instead of floating against the sky. The plain is the same
+    // neutral white/grey in every weather tier (APRON_INNER -> GROUND,
+    // matching the sky dome below the horizon); only the sky above the
+    // horizon takes the weather tint.
     const apronMat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       fog: false,
       uniforms: {
-        uInner: { value: new THREE.Color("#e9eff4") },
-        uOuter: { value: new THREE.Color("#f4f8fb") },
+        uInner: { value: new THREE.Color(APRON_INNER) },
+        uOuter: { value: new THREE.Color(GROUND) },
       },
       vertexShader:
         "varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }",
