@@ -227,14 +227,57 @@ const BOARD_ALIASES: Record<string, string[]> = {
 
 export function boardEntryFor(
   liftName: string,
-  byName: Map<string, LiftBoardEntry>,
-): LiftBoardEntry | null {
+  byName: Map<string, DisplayLiftEntry>,
+): DisplayLiftEntry | null {
   for (const name of BOARD_ALIASES[liftName] ?? [liftName]) {
     const entry = byName.get(name);
     if (entry) return entry;
   }
   return null;
 }
+
+/** A board entry as displayed; inferredOpen marks an upper gondola
+ *  segment shown open by the village-gondola rule below, not by the
+ *  board itself (the detail sheet says so). */
+export type DisplayLiftEntry = LiftBoardEntry & { inferredOpen?: boolean };
+
+/**
+ * Village gondola upper-segment rule (user rule, 2026-12-28): the
+ * official board lags on the upper segment of the three segmented
+ * village gondolas — Excalibur Gondola Upper sat on "hold" all day
+ * 2026-12-27 and again 2026-12-28 morning while Epic and the mountain
+ * itself had it running (lower open, queueing). A segmented gondola
+ * runs as one lift, so when the Lower segment is open the Upper is
+ * shown open too (solid line), matching Epic; when the Lower is not
+ * open the Upper follows the board as published. Only these three
+ * pairs — alpine chairs are never inferred. A board "closed" Upper
+ * stays closed (a deliberate closure, not lag).
+ */
+const VILLAGE_GONDOLA_PAIRS: [lower: string, upper: string][] = [
+  ["Excalibur Gondola Lower", "Excalibur Gondola Upper"],
+  ["Whistler Village Gondola Lower", "Whistler Village Gondola Upper"],
+  ["Blackcomb Gondola Lower", "Blackcomb Gondola Upper"],
+];
+
+export function applyVillageGondolaRule(
+  entries: LiftBoardEntry[],
+): Map<string, DisplayLiftEntry> {
+  const byName = new Map<string, DisplayLiftEntry>();
+  for (const entry of entries) byName.set(entry.name, entry);
+  for (const [lowerName, upperName] of VILLAGE_GONDOLA_PAIRS) {
+    const lower = byName.get(lowerName);
+    const upper = byName.get(upperName);
+    if (
+      lower?.status === "open" &&
+      upper &&
+      (upper.status === "hold" || upper.status === "scheduled")
+    ) {
+      byName.set(upperName, { ...upper, status: "open", inferredOpen: true });
+    }
+  }
+  return byName;
+}
+
 
 /**
  * Lift line colors, ski-map style (OpenSkiMap): every lift is a bold
