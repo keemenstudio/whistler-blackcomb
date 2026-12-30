@@ -1,22 +1,7 @@
 {
-  "asOf": "2026-12-29T23:53:19.645Z",
-  "checkedAt": "2026-12-29T23:51:32.359Z",
+  "asOf": "2026-12-30T05:44:17.888Z",
+  "checkedAt": "2026-12-30T05:39:31.655Z",
   "lifts": [
-    {
-      "name": "Excalibur Gondola Lower",
-      "status": "open",
-      "waitMin": 3
-    },
-    {
-      "name": "Magic Chair",
-      "status": "open",
-      "waitMin": 2
-    },
-    {
-      "name": "Bubly Tube Park",
-      "status": "hold",
-      "waitMin": null
-    },
     {
       "name": "7th Heaven Express",
       "status": "closed",
@@ -38,6 +23,11 @@
       "waitMin": null
     },
     {
+      "name": "Bubly Tube Park",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
       "name": "Catskinner Express",
       "status": "closed",
       "waitMin": null
@@ -54,6 +44,11 @@
     },
     {
       "name": "Emerald 6 Express",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Excalibur Gondola Lower",
       "status": "closed",
       "waitMin": null
     },
@@ -99,6 +94,11 @@
     },
     {
       "name": "Jersey Cream Express",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Magic Chair",
       "status": "closed",
       "waitMin": null
     },
