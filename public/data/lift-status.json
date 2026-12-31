@@ -1,12 +1,7 @@
 {
-  "asOf": "2026-12-31T01:08:05.327Z",
-  "checkedAt": "2026-12-31T01:07:30.287Z",
+  "asOf": "2026-12-31T07:58:35.993Z",
+  "checkedAt": "2026-12-31T07:53:05.259Z",
   "lifts": [
-    {
-      "name": "Excalibur Gondola Lower",
-      "status": "open",
-      "waitMin": null
-    },
     {
       "name": "7th Heaven Express",
       "status": "closed",
@@ -49,6 +44,11 @@
     },
     {
       "name": "Emerald 6 Express",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Excalibur Gondola Lower",
       "status": "closed",
       "waitMin": null
     },
