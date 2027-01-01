@@ -1,144 +1,144 @@
 {
-  "asOf": "2027-01-01T18:15:49.195Z",
-  "checkedAt": "2027-01-01T18:11:53.682Z",
+  "asOf": "2027-01-01T23:50:03.417Z",
+  "checkedAt": "2027-01-01T23:46:27.755Z",
   "lifts": [
-    {
-      "name": "7th Heaven Express",
-      "status": "open",
-      "waitMin": 6
-    },
-    {
-      "name": "Big Red Express",
-      "status": "open",
-      "waitMin": 4
-    },
-    {
-      "name": "Blackcomb Gondola Lower",
-      "status": "open",
-      "waitMin": null
-    },
-    {
-      "name": "Blackcomb Gondola Upper",
-      "status": "open",
-      "waitMin": null
-    },
     {
       "name": "Bubly Tube Park",
       "status": "open",
       "waitMin": null
     },
     {
-      "name": "Catskinner Express",
-      "status": "open",
-      "waitMin": 4
-    },
-    {
-      "name": "Creekside Gondola",
-      "status": "open",
-      "waitMin": 4
-    },
-    {
-      "name": "Crystal Ridge Express",
-      "status": "open",
-      "waitMin": null
-    },
-    {
-      "name": "Emerald 6 Express",
-      "status": "open",
-      "waitMin": 12
-    },
-    {
       "name": "Excalibur Gondola Lower",
-      "status": "open",
-      "waitMin": 11
-    },
-    {
-      "name": "Excalibur Gondola Upper",
-      "status": "open",
-      "waitMin": 3
-    },
-    {
-      "name": "Excelerator Express",
-      "status": "open",
-      "waitMin": 5
-    },
-    {
-      "name": "Fitzsimmons Express",
-      "status": "open",
-      "waitMin": null
-    },
-    {
-      "name": "Franz's Chair",
-      "status": "open",
-      "waitMin": 0
-    },
-    {
-      "name": "Garbanzo Express",
-      "status": "open",
-      "waitMin": null
-    },
-    {
-      "name": "Glacier Express",
-      "status": "open",
-      "waitMin": 3
-    },
-    {
-      "name": "Harmony 6 Express",
-      "status": "open",
-      "waitMin": 5
-    },
-    {
-      "name": "Jersey Cream Express",
       "status": "open",
       "waitMin": 3
     },
     {
       "name": "Magic Chair",
       "status": "open",
-      "waitMin": 3
+      "waitMin": 2
     },
     {
-      "name": "Olympic Chair",
-      "status": "open",
-      "waitMin": 3
-    },
-    {
-      "name": "Peak 2 Peak Gondola",
-      "status": "open",
+      "name": "7th Heaven Express",
+      "status": "closed",
       "waitMin": null
     },
     {
-      "name": "Peak Express",
-      "status": "open",
-      "waitMin": 3
-    },
-    {
-      "name": "Symphony Express",
-      "status": "open",
-      "waitMin": 3
-    },
-    {
-      "name": "T-Bars",
-      "status": "open",
+      "name": "Big Red Express",
+      "status": "closed",
       "waitMin": null
     },
     {
-      "name": "Whistler Village Gondola Lower",
-      "status": "open",
-      "waitMin": 21
+      "name": "Blackcomb Gondola Lower",
+      "status": "closed",
+      "waitMin": null
     },
     {
-      "name": "Whistler Village Gondola Upper",
-      "status": "open",
-      "waitMin": 9
+      "name": "Blackcomb Gondola Upper",
+      "status": "closed",
+      "waitMin": null
     },
     {
-      "name": "Showcase T-Bar",
-      "status": "hold",
+      "name": "Catskinner Express",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Creekside Gondola",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Crystal Ridge Express",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Emerald 6 Express",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Excalibur Gondola Upper",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Excelerator Express",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Fitzsimmons Express",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Franz's Chair",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Garbanzo Express",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Glacier Express",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Harmony 6 Express",
+      "status": "closed",
       "waitMin": null
     },
     {
       "name": "Horstman T-Bar",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Jersey Cream Express",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Olympic Chair",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Peak 2 Peak Gondola",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Peak Express",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Showcase T-Bar",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Symphony Express",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "T-Bars",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Whistler Village Gondola Lower",
+      "status": "closed",
+      "waitMin": null
+    },
+    {
+      "name": "Whistler Village Gondola Upper",
       "status": "closed",
       "waitMin": null
     }
