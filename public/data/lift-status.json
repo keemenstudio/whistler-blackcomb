@@ -1,144 +1,144 @@
 {
-  "asOf": "2027-01-01T10:09:41.349Z",
-  "checkedAt": "2027-01-01T10:01:26.892Z",
+  "asOf": "2027-01-01T18:15:49.195Z",
+  "checkedAt": "2027-01-01T18:11:53.682Z",
   "lifts": [
     {
       "name": "7th Heaven Express",
-      "status": "closed",
-      "waitMin": null
+      "status": "open",
+      "waitMin": 6
     },
     {
       "name": "Big Red Express",
-      "status": "closed",
-      "waitMin": null
+      "status": "open",
+      "waitMin": 4
     },
     {
       "name": "Blackcomb Gondola Lower",
-      "status": "closed",
+      "status": "open",
       "waitMin": null
     },
     {
       "name": "Blackcomb Gondola Upper",
-      "status": "closed",
+      "status": "open",
       "waitMin": null
     },
     {
       "name": "Bubly Tube Park",
-      "status": "closed",
+      "status": "open",
       "waitMin": null
     },
     {
       "name": "Catskinner Express",
-      "status": "closed",
-      "waitMin": null
+      "status": "open",
+      "waitMin": 4
     },
     {
       "name": "Creekside Gondola",
-      "status": "closed",
-      "waitMin": null
+      "status": "open",
+      "waitMin": 4
     },
     {
       "name": "Crystal Ridge Express",
-      "status": "closed",
+      "status": "open",
       "waitMin": null
     },
     {
       "name": "Emerald 6 Express",
-      "status": "closed",
-      "waitMin": null
+      "status": "open",
+      "waitMin": 12
     },
     {
       "name": "Excalibur Gondola Lower",
-      "status": "closed",
-      "waitMin": null
+      "status": "open",
+      "waitMin": 11
     },
     {
       "name": "Excalibur Gondola Upper",
-      "status": "closed",
-      "waitMin": null
+      "status": "open",
+      "waitMin": 3
     },
     {
       "name": "Excelerator Express",
-      "status": "closed",
-      "waitMin": null
+      "status": "open",
+      "waitMin": 5
     },
     {
       "name": "Fitzsimmons Express",
-      "status": "closed",
+      "status": "open",
       "waitMin": null
     },
     {
       "name": "Franz's Chair",
-      "status": "closed",
-      "waitMin": null
+      "status": "open",
+      "waitMin": 0
     },
     {
       "name": "Garbanzo Express",
-      "status": "closed",
+      "status": "open",
       "waitMin": null
     },
     {
       "name": "Glacier Express",
-      "status": "closed",
-      "waitMin": null
+      "status": "open",
+      "waitMin": 3
     },
     {
       "name": "Harmony 6 Express",
-      "status": "closed",
-      "waitMin": null
-    },
-    {
-      "name": "Horstman T-Bar",
-      "status": "closed",
-      "waitMin": null
+      "status": "open",
+      "waitMin": 5
     },
     {
       "name": "Jersey Cream Express",
-      "status": "closed",
-      "waitMin": null
+      "status": "open",
+      "waitMin": 3
     },
     {
       "name": "Magic Chair",
-      "status": "closed",
-      "waitMin": null
+      "status": "open",
+      "waitMin": 3
     },
     {
       "name": "Olympic Chair",
-      "status": "closed",
-      "waitMin": null
+      "status": "open",
+      "waitMin": 3
     },
     {
       "name": "Peak 2 Peak Gondola",
-      "status": "closed",
+      "status": "open",
       "waitMin": null
     },
     {
       "name": "Peak Express",
-      "status": "closed",
-      "waitMin": null
-    },
-    {
-      "name": "Showcase T-Bar",
-      "status": "closed",
-      "waitMin": null
+      "status": "open",
+      "waitMin": 3
     },
     {
       "name": "Symphony Express",
-      "status": "closed",
-      "waitMin": null
+      "status": "open",
+      "waitMin": 3
     },
     {
       "name": "T-Bars",
-      "status": "closed",
+      "status": "open",
       "waitMin": null
     },
     {
       "name": "Whistler Village Gondola Lower",
-      "status": "closed",
-      "waitMin": null
+      "status": "open",
+      "waitMin": 21
     },
     {
       "name": "Whistler Village Gondola Upper",
+      "status": "open",
+      "waitMin": 9
+    },
+    {
+      "name": "Showcase T-Bar",
+      "status": "hold",
+      "waitMin": null
+    },
+    {
+      "name": "Horstman T-Bar",
       "status": "closed",
       "waitMin": null
     }
